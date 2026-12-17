@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RepoLens
 
-## Getting Started
+**Investigate smarter. Resolve faster.**
 
-First, run the development server:
+Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
+
+Status: Stage 1 (project foundation) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+
+## Requirements
+
+- Node.js 24 (see `.nvmrc`)
+- A Postgres database with pgvector: a Neon project, or local Postgres for development
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local   # then fill in DATABASE_URL (and DATABASE_URL_UNPOOLED for Neon)
+npm run db:migrate           # applies drizzle/ migrations, including CREATE EXTENSION vector
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+For Neon, copy the **pooled** connection string into `DATABASE_URL` and the **direct** one into `DATABASE_URL_UNPOOLED` from the Neon console's Connect dialog.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Check the database connection at `http://localhost:3000/api/health`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+| Script                     | What it does                                  |
+| -------------------------- | --------------------------------------------- |
+| `npm run dev`              | Development server (Turbopack)                |
+| `npm run build` / `start`  | Production build and server                   |
+| `npm run lint`             | ESLint, zero warnings allowed                 |
+| `npm run format`           | Prettier write (`format:check` to verify)     |
+| `npm run typecheck`        | Route type generation + `tsc --noEmit`        |
+| `npm test`                 | Unit tests                                    |
+| `npm run test:integration` | Integration tests; needs `TEST_DATABASE_URL`  |
+| `npm run check`            | Lint, format check, type check and unit tests |
+| `npm run db:generate`      | Generate a migration from schema changes      |
+| `npm run db:migrate`       | Apply migrations                              |
 
-To learn more about Next.js, take a look at the following resources:
+Integration tests **drop and recreate** the `public` schema of `TEST_DATABASE_URL`. Use a throwaway database.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploying to Vercel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Import the repository into Vercel (framework preset: Next.js).
+2. Add `DATABASE_URL` (Neon pooled string) under Project Settings → Environment Variables, or connect Neon through the Vercel Marketplace integration.
+3. Run `npm run db:migrate` against the Neon database before the first deploy.
