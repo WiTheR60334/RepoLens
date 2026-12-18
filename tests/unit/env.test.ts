@@ -210,3 +210,41 @@ describe("GitHub variable groups", () => {
     ).toThrowError(/PUBLIC_REPOSITORIES_ONLY: must be true/);
   });
 });
+
+describe("indexing settings", () => {
+  it("parses limits and lists, normalizing case and spaces", () => {
+    const env = parseServerEnv({
+      DATABASE_URL: validDatabaseUrl,
+      INDEX_MAX_FILE_BYTES: "1048576",
+      INDEX_MAX_FILES: "200",
+      INDEX_INCLUDE_EXTENSIONS: " .Vue, .astro ,",
+      INDEX_EXCLUDE_DIRECTORIES: "fixtures,Examples",
+      INDEX_RATE_LIMIT_RESERVE: "0",
+      GITHUB_API_URL: "http://127.0.0.1:4010/",
+    });
+    expect(env.INDEX_MAX_FILE_BYTES).toBe(1048576);
+    expect(env.INDEX_MAX_FILES).toBe(200);
+    expect(env.INDEX_INCLUDE_EXTENSIONS).toEqual([".vue", ".astro"]);
+    expect(env.INDEX_EXCLUDE_DIRECTORIES).toEqual(["fixtures", "examples"]);
+    expect(env.INDEX_RATE_LIMIT_RESERVE).toBe(0);
+    expect(env.GITHUB_API_URL).toBe("http://127.0.0.1:4010");
+  });
+
+  it("rejects limits out of range and malformed extensions", () => {
+    expect(() =>
+      parseServerEnv({ DATABASE_URL: validDatabaseUrl, INDEX_MAX_FILES: "0" }),
+    ).toThrowError(/INDEX_MAX_FILES: must be at least 1/);
+    expect(() =>
+      parseServerEnv({ DATABASE_URL: validDatabaseUrl, INDEX_BATCH_SIZE: "abc" }),
+    ).toThrowError(/INDEX_BATCH_SIZE/);
+    expect(() =>
+      parseServerEnv({ DATABASE_URL: validDatabaseUrl, INDEX_INCLUDE_EXTENSIONS: "vue" }),
+    ).toThrowError(/INDEX_INCLUDE_EXTENSIONS: must be a comma-separated list/);
+  });
+
+  it("requires a long enough CRON_SECRET", () => {
+    expect(() =>
+      parseServerEnv({ DATABASE_URL: validDatabaseUrl, CRON_SECRET: "short" }),
+    ).toThrowError(/CRON_SECRET: must be at least 16 characters/);
+  });
+});

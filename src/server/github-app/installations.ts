@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 
+import { purgeRepositoryIndex } from "@/server/indexing/runs";
 import type { Executor } from "@/server/db/client";
 import { toGitHubId } from "@/server/github-api/ids";
 import {
@@ -132,10 +133,16 @@ export async function markInstallationDeleted(
     .where(eq(githubInstallations.githubInstallationId, githubInstallationId))
     .returning();
   if (!row) return null;
-  await db
+  const removed = await db
     .update(repositories)
     .set({ removedAt: at, selectedAt: null, selectedByUserId: null, updatedAt: at })
-    .where(and(eq(repositories.installationId, row.id), isNull(repositories.removedAt)));
+    .where(and(eq(repositories.installationId, row.id), isNull(repositories.removedAt)))
+    .returning({ id: repositories.id });
+  await purgeRepositoryIndex(
+    db,
+    removed.map((repo) => repo.id),
+    "installation_deleted",
+  );
   return row;
 }
 
@@ -150,7 +157,7 @@ export async function upsertRepositories(
 ): Promise<RepositoryRow[]> {
   if (snapshots.length === 0) return [];
   const now = new Date();
-  return db
+  const rows = await db
     .insert(repositories)
     .values(
       snapshots.map((repo) => ({
@@ -186,6 +193,13 @@ export async function upsertRepositories(
       },
     })
     .returning();
+  // D1: nothing indexed from a repository that is no longer public is kept.
+  await purgeRepositoryIndex(
+    db,
+    rows.filter((row) => row.visibility !== "public").map((row) => row.id),
+    "not_public",
+  );
+  return rows;
 }
 
 /** The installation lost access to these repositories. */
@@ -207,6 +221,11 @@ export async function markRepositoriesRemoved(
       ),
     )
     .returning({ id: repositories.id });
+  await purgeRepositoryIndex(
+    db,
+    rows.map((row) => row.id),
+    "repository_removed",
+  );
   return rows.length;
 }
 
@@ -222,7 +241,7 @@ export async function replaceInstallationRepositories(
   await upsertRepositories(db, installationRowId, snapshots);
   const keep = snapshots.map((repo) => repo.githubRepoId);
   const now = new Date();
-  await db
+  const removed = await db
     .update(repositories)
     .set({ removedAt: now, selectedAt: null, selectedByUserId: null, updatedAt: now })
     .where(
@@ -231,7 +250,13 @@ export async function replaceInstallationRepositories(
         isNull(repositories.removedAt),
         ...(keep.length > 0 ? [notInArray(repositories.githubRepoId, keep)] : []),
       ),
-    );
+    )
+    .returning({ id: repositories.id });
+  await purgeRepositoryIndex(
+    db,
+    removed.map((row) => row.id),
+    "repository_removed",
+  );
 }
 
 export async function linkUserToInstallation(

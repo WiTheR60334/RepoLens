@@ -23,7 +23,12 @@ export type ClaimResult =
       payloadSha256: string;
     };
 
-export type HandlerResult = { status: "processed" | "skipped"; outcome: string };
+export type HandlerResult = {
+  status: "processed" | "skipped";
+  outcome: string;
+  /** Index runs the handler queued; dispatched to workflows after commit. */
+  indexRunIds?: number[];
+};
 
 /**
  * Storage for the webhook inbox. The claim is the idempotency gate: only the

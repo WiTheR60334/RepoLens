@@ -15,7 +15,11 @@ export type GitHubAppConfig = {
   stateSecret: string;
   /** True when the app is served over HTTPS; cookies are then Secure. */
   secureCookies: boolean;
+  /** GitHub REST API origin (GITHUB_API_URL), normally https://api.github.com. */
+  apiBaseUrl: string;
 };
+
+export const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 
 /** GitHub App settings, or null when the App is not configured. */
 export function getGitHubAppConfig(
@@ -43,6 +47,7 @@ export function getGitHubAppConfig(
     baseUrl: env.BETTER_AUTH_URL,
     stateSecret: env.BETTER_AUTH_SECRET,
     secureCookies: env.BETTER_AUTH_URL.startsWith("https://"),
+    apiBaseUrl: env.GITHUB_API_URL ?? DEFAULT_GITHUB_API_URL,
   };
 }
 

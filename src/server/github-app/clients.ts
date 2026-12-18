@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAppAuth } from "@octokit/auth-app";
+import { request } from "@octokit/request";
 
 import { createGitHubClient, type GitHubClient } from "@/server/github-api/client";
 import {
@@ -21,7 +22,7 @@ const globalForApp = globalThis as typeof globalThis & {
  * database or logs.
  */
 function getAppAuth(config: GitHubAppConfig): AppAuth {
-  const key = `${config.appId}:${config.clientId}`;
+  const key = `${config.appId}:${config.clientId}:${config.apiBaseUrl}`;
   const cached = globalForApp.__repolensAppAuth;
   if (cached?.key === key) return cached.auth;
   const auth = createAppAuth({
@@ -29,6 +30,7 @@ function getAppAuth(config: GitHubAppConfig): AppAuth {
     privateKey: config.privateKey,
     clientId: config.clientId,
     clientSecret: config.clientSecret,
+    request: request.defaults({ baseUrl: config.apiBaseUrl }),
   });
   globalForApp.__repolensAppAuth = { key, auth };
   return auth;
@@ -37,8 +39,13 @@ function getAppAuth(config: GitHubAppConfig): AppAuth {
 /** Client authenticated as the App itself (JWT), for /app endpoints. */
 export function createAppClient(config: GitHubAppConfig): GitHubClient {
   return createGitHubClient({
+    baseUrl: config.apiBaseUrl,
     authStrategy: createAppAuth,
-    authOptions: { appId: config.appId, privateKey: config.privateKey },
+    authOptions: {
+      appId: config.appId,
+      privateKey: config.privateKey,
+      request: request.defaults({ baseUrl: config.apiBaseUrl }),
+    },
   });
 }
 
@@ -62,5 +69,5 @@ export async function createInstallationClient(
     permissions: { ...READ_ONLY_TOKEN_PERMISSIONS },
     ...(scope.repositoryIds ? { repositoryIds: [...scope.repositoryIds] } : {}),
   });
-  return createGitHubClient({ auth: token });
+  return createGitHubClient({ auth: token, baseUrl: config.apiBaseUrl });
 }

@@ -8,18 +8,20 @@ The approved plan numbered repository bootstrap as Stage 0 and the database foun
 
 ## Status
 
-| Stage | Scope                          | Status                           |
-| ----- | ------------------------------ | -------------------------------- |
-| 1     | Project foundation             | **Complete, merged 18 Dec 2026** |
-| 2     | GitHub integration             | **Complete, awaiting approval**  |
-| 3     | Durable workflow dispatch      | Not started                      |
-| 4     | Repository indexing            | Not started                      |
-| 5     | History and correlation        | Not started                      |
-| 6     | Intelligent triage             | Not started                      |
-| 7     | Investigation engine           | Not started                      |
-| 8     | Human review and feedback      | Not started                      |
-| 9     | Engineering insights           | Not started                      |
-| 10    | Demo, evaluation and hardening | Not started                      |
+| Stage | Scope                                        | Status                                   |
+| ----- | -------------------------------------------- | ---------------------------------------- |
+| 1     | Project foundation                           | **Complete, merged 18 Dec 2026**         |
+| 2     | GitHub integration                           | **Complete, verified on production**     |
+| 3     | Repository indexing engine (durable)         | **Built, awaiting approval** (see below) |
+| 4     | Code search: chunking, embeddings, retrieval | Not started                              |
+| 5     | History and correlation                      | Not started                              |
+| 6     | Intelligent triage                           | Not started                              |
+| 7     | Investigation engine                         | Not started                              |
+| 8     | Human review and feedback                    | Not started                              |
+| 9     | Engineering insights                         | Not started                              |
+| 10    | Demo, evaluation and hardening               | Not started                              |
+
+Stage 3 was requested on 18 Dec 2026 as the repository indexing engine. It merges the approved plan's Stage 3 (durable workflow dispatch, used here by indexing) with the fetch, filter, diff and store half of its Stage 4. Chunking, embeddings (D5) and retrieval are now Stage 4; turning `issues` events into workflow runs moves with them, since triage needs search first.
 
 ## Stage 1: Project foundation
 
@@ -120,6 +122,68 @@ Scope as requested on 18 Dec 2026: GitHub App install flow, callback with secure
 - `repository` webhook event (publicized/privatized): not requested; visibility is re-checked at selection and refreshed from `push` and `issues` events, and Stage 4 re-checks before indexing.
 - Deleting GitHub-derived data on uninstall: repositories are marked removed; there is no indexed data to delete until Stage 4.
 
+## Stage 3: Repository indexing engine
+
+Scope as requested on 18 Dec 2026: repository metadata and default branch, tree and source files, pagination and large repositories, exclusion of binaries, generated output, dependencies and oversized files, content extraction, file paths with content hashes and commit SHAs, incremental indexing that detects added, modified and deleted files and skips unchanged ones, status and progress in Postgres, durable Vercel workflows, retries, API limits and partial failures, safe resumption after interruptions, configurable size and type limits, unit and integration tests, and proof that indexing an unchanged repository twice does no duplicate work.
+
+### Completed
+
+- [x] Migration `0004_repository_indexing` (additive only): `index_runs`, `index_run_files`, `repository_files`, and seven metadata columns on `repositories`
+- [x] Vercel Workflow SDK 5.13 (`workflow`, `withWorkflow` in `next.config.ts`): `indexRepositoryWorkflow` with five durable steps (start, plan, fetch batch, finalize, fail)
+- [x] Metadata and default branch re-read from GitHub at the start of every run (by repository ID, so renames are followed); D1 checked again: a repository that turned private is deselected and its index deleted
+- [x] The run pins one commit and its root tree; blobs are fetched by SHA, so a push during a run cannot mix two versions
+- [x] Tree listing in one recursive request; when GitHub truncates it (over 100,000 entries or 7 MB), the tree is walked subtree by subtree, never descending into excluded directories; hard cap of 2,000 listing requests
+- [x] Filtering before any download: 46 excluded directory names (dependencies, build output, caches, VCS), 19 lock files, minified, bundled, source-map and code-generated file names, secret files (`.env*`, keys) never read, an extension allowlist of about 90 types, empty files, and a size limit
+- [x] Content checks after download: binary (any NUL byte), invalid UTF-8, minified (long average and longest lines), generated (`@generated`, `DO NOT EDIT`, ... in the header). These are stored as `skipped` rows without content so they are never downloaded again
+- [x] Extraction: BOM removed, line endings normalized to LF, SHA-256 of the text, line count, language and category (source, test, config, docs)
+- [x] Limits, all configurable: 256 KiB per file, 5,000 files and 50 MiB per repository (kept in priority order: source, tests, config, docs; shallow paths first), 50 files per step, 4 parallel downloads, 500 GitHub requests per hour held in reserve; extra or removed extensions and extra excluded directories
+- [x] Incremental indexing by Git blob SHA against the stored index: added, modified, deleted, unchanged; a file is downloaded only when its blob changed. Renamed or copied files reuse stored content instead of downloading. An extractor version on each row re-processes files when the extraction rules change
+- [x] Progress in Postgres: phase, counts (in tree, excluded, over limit, added, modified, deleted, unchanged, to fetch, indexed, skipped, failed), bytes, GitHub requests, rate-limit wait, error code
+- [x] Resumable by design: the work list is stored when a run is planned; each batch commits its files and progress in one transaction; every step is idempotent; a workflow run ID is the lease, so a replacement driver continues from the stored phase and a superseded one stops without writing
+- [x] Rate limits: a primary or secondary limit pauses the run with a durable `sleep()` until GitHub's reset (no compute while waiting), keeping what the batch already fetched; the run also pauses before it eats into the reserve
+- [x] Failures: transient errors are retried by Octokit (2 retries) and per file (3 attempts) and by the workflow step (5 retries); a whole batch failing (an outage) retries the step without using up file attempts; files GitHub cannot serve are recorded as failed and retried by the next run; permanent problems (private, archived, uninstalled, suspended, tree too large) fail the run with a code shown in the UI
+- [x] Triggers: tracking a repository, a push to a tracked repository's default branch (webhook, dispatched after the delivery commits), "Index now" / "Retry" on `/repos`, and a daily catch-up at `/api/cron/indexing` (Vercel Cron, `CRON_SECRET`) that resumes stalled runs and queues repositories behind their last push
+- [x] One active run per repository (partial unique index); a push during a run queues one follow-up run when the first completes
+- [x] Index deleted when the App loses access (uninstall, repository removed) or a repository stops being public (D1). Untracking cancels the run but keeps the index, so tracking again is incremental
+- [x] `/repos` shows each tracked repository's state (queued, progress `n/total`, rate-limit wait with resume time, indexed commit with file counts and changes, failure reason) and refreshes itself while a run is active
+- [x] `GITHUB_API_URL` (optional) for GitHub Enterprise Server or a local fake GitHub
+
+### Verified
+
+| Check                                | Result                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`                       | Pass, 0 warnings                                                                                                                                                                                                                                                                                         |
+| `npm run format:check`               | Pass                                                                                                                                                                                                                                                                                                     |
+| `npm run typecheck`                  | Pass                                                                                                                                                                                                                                                                                                     |
+| `npm test`                           | 252 unit tests pass (filters, extraction, diff, tree walk, step order, GitHub source over HTTP, status text, env)                                                                                                                                                                                        |
+| `npm run test:integration`           | 57 tests pass against local Postgres 16 + pgvector, 26 of them new for indexing                                                                                                                                                                                                                          |
+| `npm run build`                      | Pass; the workflow compiles (`1 workflow`) and adds `/.well-known/workflow/v1/flow`                                                                                                                                                                                                                      |
+| Real workflow runtime, first index   | `next start` with the local Workflow world, a fake GitHub serving this repository over HTTP, and the real App token flow: 122 files listed, 4 excluded, 118 indexed in about 3 s, 121 GitHub requests                                                                                                    |
+| **Same unchanged repository, twice** | Signed `push` webhook with the same head: run completed with 118 unchanged, **0 files downloaded, 0 rows written, 3 GitHub requests** (metadata, branch, tree). Also an integration test: identical rows, IDs and timestamps after the second run                                                        |
+| Incremental change                   | 2 modified, 1 added, 1 deleted, 1 renamed: 4 files to fetch, 3 downloaded (rename reused), deleted and old path removed                                                                                                                                                                                  |
+| Rate limit in a real run             | Fake GitHub returned 403 with `x-ratelimit-remaining: 0`: the batch kept its finished file, the workflow slept 26 s until the reset and completed                                                                                                                                                        |
+| **Process killed mid-run**           | Server killed with 20 of 80 files committed. After the lease went stale, the catch-up endpoint re-dispatched the run to a new workflow: it continued from the stored work list, downloaded the remaining 60 (plus the 4 lost in flight), never re-listed the tree, and completed. No file was duplicated |
+| `/repos`                             | "Index now" queued a run, the row showed `Indexing n/80 files` and refreshed to `Indexed 91aafbf · 198 files · 0 added, 80 changed`                                                                                                                                                                      |
+
+### Not verified in this stage
+
+- **Vercel's managed Workflow world.** The workflow ran on the local world only. On Vercel it needs Project Settings → Environment Variables → **"Enable access to System Environment Variables"** turned on (Workflow reads `VERCEL_DEPLOYMENT_ID`); without it every run fails. I could not read that setting through the API.
+- **Real GitHub.** Indexing ran against a fake GitHub API built from a real Git repository (same endpoints, rate-limit headers and token minting). The first real run should be checked on a preview deployment with ESD.
+- **Neon.** Migration `0004` was applied to local Postgres only.
+
+### Needs your approval before merge
+
+- **Apply migration `0004_repository_indexing` to Neon production** (and development). It only adds tables and nullable columns, so the current production code keeps working with it applied.
+- **Set `CRON_SECRET`** in Vercel (production) for the daily catch-up; without it the endpoint answers 503 and everything else works.
+- **Turn on system environment variables** in the Vercel project, as above.
+
+### Deferred, with reason
+
+- Chunking, embeddings (D5) and retrieval: Stage 4, which needs the D5 decision.
+- Turning `issues` deliveries into workflow runs: Stage 4/6, when there is something to run (search, then triage).
+- An admin view of individual runs and failed files: the data is stored (`index_runs`, failed `index_run_files` rows); a page for it can come with Stage 10 hardening.
+- Per-repository ignore files (for example a `.repolensignore`): not requested; the global settings cover it for now.
+
 ## Decisions
 
 ### Approved (18 Dec 2026)
@@ -148,6 +212,6 @@ What these mean for the build:
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 3 (after approval)
+## Next: Stage 4 (after approval)
 
-Durable processing of the webhook events Stage 2 records: transactional outbox, Vercel Workflow dispatch with the run ID stored, retry of pending events, and the issue-processing workflow skeleton.
+Code search on top of the index: split `repository_files` into chunks, embed them (decision D5), store vectors in pgvector, and keep them in step with each index run, re-embedding only chunks whose content hash changed.

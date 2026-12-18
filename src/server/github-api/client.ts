@@ -36,6 +36,8 @@ export type CreateGitHubClientOptions = {
    */
   maxRateLimitWaitSeconds?: number;
   logger?: Logger;
+  /** API origin; defaults to https://api.github.com. */
+  baseUrl?: string;
   /** For tests: a custom fetch. */
   fetch?: typeof fetch;
 };
@@ -69,6 +71,7 @@ export function createGitHubClient(
 
   return new GitHubClient({
     userAgent: USER_AGENT,
+    ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
     ...(options.authStrategy !== undefined
       ? { authStrategy: options.authStrategy, auth: options.authOptions }

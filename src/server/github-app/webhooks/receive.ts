@@ -31,6 +31,12 @@ export type ReceiveWebhookDeps = {
   store: DeliveryStore;
   handlers: Record<SupportedEvent, WebhookHandler>;
   logger: Logger;
+  /**
+   * Starts workflows for index runs a handler queued. Called after the
+   * delivery's transaction commits; failures are logged, not returned, since
+   * the queued run is picked up again by the daily catch-up.
+   */
+  dispatchIndexRuns?: (indexRunIds: readonly number[]) => Promise<void>;
 };
 
 const reply = (status: number, result: string, outcome?: string): WebhookResponse => ({
@@ -122,6 +128,11 @@ export async function receiveWebhook(
       status: result.status,
       outcome: result.outcome,
     });
+    if (result.indexRunIds?.length && deps.dispatchIndexRuns) {
+      await deps.dispatchIndexRuns(result.indexRunIds).catch((error: unknown) => {
+        log.error("github.webhook.dispatch_failed", { deliveryId, error });
+      });
+    }
     return reply(200, result.status, result.outcome);
   } catch (error) {
     const summary =

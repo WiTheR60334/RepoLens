@@ -14,8 +14,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { installNotice, selectionNotice } from "@/lib/github-notices";
-import { setRepositoryTracking } from "@/server/actions/repositories";
+import { AutoRefresh } from "@/components/repos/auto-refresh";
+import { indexNotice, installNotice, selectionNotice } from "@/lib/github-notices";
+import { describeIndexStatus } from "@/lib/index-status-display";
+import {
+  requestRepositoryIndex,
+  setRepositoryTracking,
+} from "@/server/actions/repositories";
 import { getAuth } from "@/server/auth/auth";
 import { getSignedInUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -27,6 +32,7 @@ import {
   type UserRepository,
 } from "@/server/github-app/installations";
 import { checkRepositoryEligibility } from "@/server/github-app/repository-policy";
+import { getIndexStatuses, type RepositoryIndexStatus } from "@/server/indexing/status";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -91,6 +97,47 @@ function RepositoryStatus({ repo }: { repo: UserRepository }) {
   );
 }
 
+function IndexStatusLine({
+  repo,
+  status,
+}: {
+  repo: UserRepository;
+  status: RepositoryIndexStatus | undefined;
+}) {
+  const display = describeIndexStatus(status?.latestRun ?? null, {
+    indexedFiles: status?.indexedFiles ?? 0,
+    skippedFiles: status?.skippedFiles ?? 0,
+  });
+  const failed = status?.latestRun?.status === "failed";
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Badge
+        variant={
+          display.tone === "negative"
+            ? "destructive"
+            : display.tone === "positive"
+              ? "secondary"
+              : "outline"
+        }
+        className="font-normal"
+      >
+        {display.label}
+      </Badge>
+      {display.detail ? (
+        <span className="text-muted-foreground">{display.detail}</span>
+      ) : null}
+      {!display.active && repo.installation.suspendedAt === null ? (
+        <form action={requestRepositoryIndex}>
+          <input type="hidden" name="repositoryId" value={repo.id} />
+          <Button type="submit" size="xs" variant="ghost">
+            {failed ? "Retry" : "Index now"}
+          </Button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
 /** The /repos page body: sign-in, connect, and repository selection. */
 export async function RepositoriesPanel({
   searchParams,
@@ -98,7 +145,10 @@ export async function RepositoriesPanel({
   searchParams: Promise<SearchParams>;
 }) {
   const params = await searchParams;
-  const notice = installNotice(params.github) ?? selectionNotice(params.selection);
+  const notice =
+    installNotice(params.github) ??
+    selectionNotice(params.selection) ??
+    indexNotice(params.index);
 
   if (getAuth() === null) return <NotConfigured what="GitHub sign-in" />;
   const user = await getSignedInUser();
@@ -117,10 +167,20 @@ export async function RepositoriesPanel({
     listInstallationsForUser(db, user.id),
     listRepositoriesForUser(db, user.id),
   ]);
+  const tracked = repos.filter((repo) => repo.selectedAt !== null);
+  const indexStatuses = await getIndexStatuses(
+    db,
+    tracked.map((repo) => repo.id),
+  );
+  const indexing = [...indexStatuses.values()].some(
+    (status) =>
+      status.latestRun?.status === "queued" || status.latestRun?.status === "running",
+  );
 
   return (
     <div className="flex flex-col gap-6">
       {notice ? <NoticeBanner notice={notice} /> : null}
+      {indexing ? <AutoRefresh /> : null}
 
       <Card>
         <CardHeader>
@@ -183,8 +243,8 @@ export async function RepositoriesPanel({
         <CardHeader>
           <CardTitle>Repositories</CardTitle>
           <CardDescription>
-            Repositories the App can reach. Tracked repositories receive issue and push
-            events; indexing and analysis arrive in later stages.
+            Repositories the App can reach. Tracked repositories are indexed from their
+            default branch and re-indexed incrementally on every push.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -215,6 +275,9 @@ export async function RepositoriesPanel({
                         ? ` · last push ${repo.latestObservedSha.slice(0, 7)}`
                         : ""}
                     </span>
+                    {repo.selectedAt !== null ? (
+                      <IndexStatusLine repo={repo} status={indexStatuses.get(repo.id)} />
+                    ) : null}
                   </div>
                   <RepositoryStatus repo={repo} />
                 </li>

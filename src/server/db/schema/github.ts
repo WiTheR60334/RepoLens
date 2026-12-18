@@ -108,8 +108,18 @@ export const repositories = pgTable(
     htmlUrl: text("html_url").notNull(),
     /** Latest default-branch head seen in a push webhook. */
     latestObservedSha: text("latest_observed_sha"),
-    /** Head of the last completed index run (Stage 4). */
+    /** Head of the last completed index run. */
     indexedCommitSha: text("indexed_commit_sha"),
+    /** Root tree of `indexed_commit_sha`; equal trees mean nothing to re-index. */
+    indexedTreeSha: text("indexed_tree_sha"),
+    indexedAt: timestamp("indexed_at", { withTimezone: true }),
+    /** Metadata refreshed from GitHub at the start of every index run. */
+    description: text("description"),
+    primaryLanguage: text("primary_language"),
+    /** GitHub's size estimate in KB (whole history, not the default branch). */
+    sizeKb: integer("size_kb"),
+    topics: jsonb("topics").$type<string[]>(),
+    githubPushedAt: timestamp("github_pushed_at", { withTimezone: true }),
     selectedAt: timestamp("selected_at", { withTimezone: true }),
     selectedByUserId: text("selected_by_user_id").references(() => users.id, {
       onDelete: "set null",

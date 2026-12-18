@@ -6,6 +6,7 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   receiveWebhook,
 } from "@/server/github-app/webhooks/receive";
+import { dispatchIndexRuns } from "@/server/indexing/dispatch";
 import { logger } from "@/server/shared/logger";
 
 /**
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
       store: createDeliveryStore(getDb()),
       handlers: HANDLERS,
       logger,
+      dispatchIndexRuns: (ids) => dispatchIndexRuns(getDb(), ids),
     },
   );
   return Response.json(response.body, {

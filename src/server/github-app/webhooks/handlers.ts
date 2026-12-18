@@ -24,6 +24,7 @@ import {
   type webhookRepositorySchema,
 } from "@/server/github-app/webhooks/payloads";
 import type { HandlerResult } from "@/server/github-app/webhooks/delivery-store";
+import { purgeRepositoryIndex, requestIndexRun } from "@/server/indexing/runs";
 
 /*
  * Webhook event handlers. Each runs inside the delivery's transaction and
@@ -156,6 +157,8 @@ async function refreshKnownRepository(
       ),
     )
     .returning();
+  // D1: nothing indexed from a repository that is no longer public is kept.
+  if (row && !isPublic) await purgeRepositoryIndex(tx, [row.id], "not_public");
   return row ?? null;
 }
 
@@ -177,12 +180,23 @@ async function handlePush(tx: Executor, raw: unknown): Promise<HandlerResult> {
   ) {
     return skipped("push.not_default_branch");
   }
-  // Stage 4 compares this with indexed_commit_sha to sync the index.
   await tx
     .update(repositories)
     .set({ latestObservedSha: event.after, updatedAt: sql`now()` })
     .where(eq(repositories.id, row.id));
-  return processed("push.default_branch");
+  if (row.selectedAt === null) return processed("push.default_branch");
+  // Queue an incremental index run (or join the one already active, which
+  // queues a follow-up when it sees the new head). Dispatched after commit.
+  const { run, created } = await requestIndexRun(tx, {
+    repositoryId: row.id,
+    trigger: "push",
+    requestedSha: event.after,
+  });
+  return {
+    status: "processed",
+    outcome: created ? "push.index_queued" : "push.index_already_active",
+    indexRunIds: [run.id],
+  };
 }
 
 /** Issue actions RepoLens will analyse from Stage 3 on. */

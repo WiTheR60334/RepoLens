@@ -4,7 +4,7 @@
 
 Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
 
-Status: Stage 2 (GitHub integration) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+Status: Stage 3 (repository indexing) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 ## Requirements
 
@@ -51,3 +51,8 @@ Integration tests **drop and recreate** the `public` schema of `TEST_DATABASE_UR
 2. Add `DATABASE_URL` (Neon pooled string) under Project Settings → Environment Variables, or connect Neon through the Vercel Marketplace integration.
 3. Run `npm run db:migrate` against the Neon database before deploying a version with new migrations.
 4. For GitHub features, add the variables from [docs/github-app.md](docs/github-app.md) and register the production URLs there.
+5. For repository indexing, turn on **Settings → Environment Variables → "Enable access to System Environment Variables"** (the Workflow SDK needs `VERCEL_DEPLOYMENT_ID`; without it every indexing run fails), and set `CRON_SECRET` so the daily catch-up in `vercel.json` can run.
+
+### Indexing locally
+
+`npm run dev` runs workflows on the Workflow SDK's local world (state in `.next/workflow-data`). Inspect runs with `npx workflow web`. Indexing limits are optional `INDEX_*` variables; see `.env.example`.
