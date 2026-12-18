@@ -43,17 +43,18 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App (o
 
 Repository permissions:
 
-| Permission | Access          | Why                                                                                                                                                   |
-| ---------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metadata   | Read (required) | Identify repositories, visibility and default branch                                                                                                  |
-| Contents   | Read            | Read source files for indexing (Stage 4)                                                                                                              |
-| Issues     | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 8). Every token RepoLens mints today is narrowed to read-only. |
+| Permission    | Access          | Why                                                                                                                                                   |
+| ------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metadata      | Read (required) | Identify repositories, visibility and default branch                                                                                                  |
+| Contents      | Read            | Read source files for indexing (Stage 4)                                                                                                              |
+| Issues        | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 8). Every token RepoLens mints today is narrowed to read-only. |
+| Pull requests | Read            | Kept by the project owner for later stages. RepoLens does not read pull requests yet, and the tokens it mints leave this permission out.              |
 
-Everything else stays **No access**: no pull requests, checks, actions, administration, or account permissions (not even email; sign-in uses the separate OAuth App).
+Everything else stays **No access**: no checks, actions, administration, or account permissions (not even email; sign-in uses the separate OAuth App).
 
 ### Events
 
-Subscribe to **Issues** and **Push** only. GitHub sends `installation` and `installation_repositories` to every GitHub App automatically; they cannot be subscribed to manually. Do not subscribe to Issue comment, so the App's own future comments never come back as new work.
+Subscribe to **Issues**, **Push** and **Pull request**. Pull request deliveries are verified and recorded, then skipped until a later stage handles them. GitHub sends `installation` and `installation_repositories` to every GitHub App automatically; they cannot be subscribed to manually. Do not subscribe to Issue comment, so the App's own future comments never come back as new work.
 
 ### Credentials
 
