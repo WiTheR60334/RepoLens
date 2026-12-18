@@ -209,11 +209,12 @@ export function createInstallationGateway(config: GitHubAppConfig): Installation
     async getUserId(userToken) {
       const { data } = await createGitHubClient({
         auth: userToken,
+        baseUrl: config.apiBaseUrl,
       }).rest.users.getAuthenticated();
       return toGitHubId(data.id);
     },
     async listUserInstallationIds(userToken) {
-      const client = createGitHubClient({ auth: userToken });
+      const client = createGitHubClient({ auth: userToken, baseUrl: config.apiBaseUrl });
       const installations = await client.paginate(
         client.rest.apps.listInstallationsForAuthenticatedUser,
         { per_page: 100 },

@@ -46,7 +46,7 @@ Repository permissions:
 | Permission    | Access          | Why                                                                                                                                                   |
 | ------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Metadata      | Read (required) | Identify repositories, visibility and default branch                                                                                                  |
-| Contents      | Read            | Read source files for indexing (Stage 4)                                                                                                              |
+| Contents      | Read            | Read source files for indexing (Stage 3)                                                                                                              |
 | Issues        | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 8). Every token RepoLens mints today is narrowed to read-only. |
 | Pull requests | Read            | Kept by the project owner for later stages. RepoLens does not read pull requests yet, and the tokens it mints leave this permission out.              |
 

@@ -67,6 +67,21 @@ describe("product mode separation", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("workflow functions import only the workflow SDK, the step file and pure orchestration", () => {
+    // Workflow code runs in a deterministic sandbox without Node.js APIs;
+    // everything with side effects belongs in a step.
+    const allowed = /^(workflow|\.\/steps|@\/server\/indexing\/drive)$/;
+    const offenders = listSourceFiles(join(root, "src/workflows"))
+      .filter((file) => /^\s*["']use workflow["']/m.test(readFileSync(file, "utf8")))
+      .flatMap((file) =>
+        [...readFileSync(file, "utf8").matchAll(/from ["']([^"']+)["']/g)]
+          .map((match) => match[1] ?? "")
+          .filter((path) => !allowed.test(path))
+          .map((path) => `${relative(root, file)} imports ${path}`),
+      );
+    expect(offenders).toEqual([]);
+  });
+
   it("no code path mints a GitHub token with write permissions yet", () => {
     const offenders = listSourceFiles(join(root, "src/server"))
       .filter((file) => /:\s*"write"/.test(readFileSync(file, "utf8")))

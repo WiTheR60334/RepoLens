@@ -33,6 +33,33 @@ export const ENV_GROUPS = {
   ],
 } as const;
 
+const positiveInt = (min: number, max: number) =>
+  z.coerce
+    .number({ error: "must be a whole number" })
+    .int({ error: "must be a whole number" })
+    .min(min, { error: `must be at least ${min}` })
+    .max(max, { error: `must be at most ${max}` });
+
+const commaList = (item: RegExp, error: string) =>
+  z
+    .string()
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter((part) => part !== ""),
+    )
+    .pipe(z.array(z.string().regex(item, { error })));
+
+const extensionList = commaList(
+  /^\.[a-z0-9_+-]{1,20}$/,
+  "must be a comma-separated list of extensions such as .vue,.astro",
+);
+const nameList = commaList(
+  /^[a-z0-9_.@+-]{1,100}$/,
+  "must be a comma-separated list of directory names",
+);
+
 const postgresUrl = z
   .url({
     protocol: /^postgres(ql)?$/,
@@ -122,6 +149,41 @@ export const serverEnvSchema = z
       .optional(),
 
     /**
+     * GitHub REST API origin. Defaults to https://api.github.com; set it only
+     * for GitHub Enterprise Server or a local fake GitHub in development.
+     */
+    GITHUB_API_URL: httpUrl.optional(),
+
+    // Repository indexing limits. Every limit has a safe default; see
+    // src/server/indexing/policy.ts for what each one excludes.
+    /** Largest file, in bytes, whose content is downloaded and kept. */
+    INDEX_MAX_FILE_BYTES: positiveInt(1, 100 * 1024 * 1024).optional(),
+    /** Most files indexed per repository; the rest are left out by priority. */
+    INDEX_MAX_FILES: positiveInt(1, 200_000).optional(),
+    /** Most bytes of content kept per repository. */
+    INDEX_MAX_TOTAL_BYTES: positiveInt(1, 2 * 1024 * 1024 * 1024).optional(),
+    /** Extra file extensions to index, comma separated, e.g. ".vue,.astro". */
+    INDEX_INCLUDE_EXTENSIONS: extensionList.optional(),
+    /** File extensions never to index, comma separated; wins over includes. */
+    INDEX_EXCLUDE_EXTENSIONS: extensionList.optional(),
+    /** Extra directory names to skip anywhere in the tree, comma separated. */
+    INDEX_EXCLUDE_DIRECTORIES: nameList.optional(),
+    /** Files downloaded per durable step. */
+    INDEX_BATCH_SIZE: positiveInt(1, 500).optional(),
+    /** Parallel blob downloads inside one step. */
+    INDEX_FETCH_CONCURRENCY: positiveInt(1, 16).optional(),
+    /**
+     * GitHub requests per hour to leave for everything else. Indexing pauses
+     * until the limit resets when fewer remain.
+     */
+    INDEX_RATE_LIMIT_RESERVE: positiveInt(0, 10_000).optional(),
+    /** Authenticates Vercel Cron calls to /api/cron/indexing (Bearer token). */
+    CRON_SECRET: z
+      .string()
+      .min(16, { error: "must be at least 16 characters" })
+      .optional(),
+
+    /**
      * Decision D1: only public repositories in v1. Kept as a setting so private
      * App-mode repositories can be enabled later as a policy change; v1 refuses
      * any value but true.
@@ -188,7 +250,8 @@ export function parseServerEnv(source: EnvSource): ServerEnv {
   if (!result.success) {
     throw new EnvValidationError(
       result.error.issues.map((issue) => {
-        const name = issue.path.join(".") || "(root)";
+        // Report the variable, not a position inside a parsed list.
+        const name = issue.path.length > 0 ? String(issue.path[0]) : "(root)";
         const isMissing =
           issue.code === "invalid_type" &&
           issue.path.length === 1 &&

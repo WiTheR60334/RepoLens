@@ -21,6 +21,7 @@ const config: GitHubAppConfig = {
   baseUrl: "https://repolens.test",
   stateSecret: "s".repeat(40),
   secureCookies: true,
+  apiBaseUrl: "https://api.github.com",
 };
 
 const user: SignedInUser = {

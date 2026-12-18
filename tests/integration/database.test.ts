@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -51,7 +53,10 @@ describe("migrations", () => {
   it("are recorded so a second run is a no-op", async () => {
     await migrate(db, { migrationsFolder: "./drizzle" });
     const applied = await pool.query("SELECT id FROM drizzle.__drizzle_migrations");
-    expect(applied.rowCount).toBe(4);
+    const journal = JSON.parse(readFileSync("./drizzle/meta/_journal.json", "utf8")) as {
+      entries: unknown[];
+    };
+    expect(applied.rowCount).toBe(journal.entries.length);
   });
 });
 

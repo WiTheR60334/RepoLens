@@ -5,3 +5,4 @@ drizzle/meta
 package-lock.json
 next-env.d.ts
 src/components/ui
+app/.well-known/workflow

@@ -5,6 +5,11 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "@/server/db/client";
 import { auditLog, repositories } from "@/server/db/schema";
 import { createInstallationClient } from "@/server/github-app/clients";
+import {
+  cancelActiveIndexRuns,
+  purgeRepositoryIndex,
+  requestIndexRun,
+} from "@/server/indexing/runs";
 import type { GitHubAppConfig } from "@/server/github-app/config";
 import {
   findRepositoryForUser,
@@ -54,7 +59,10 @@ export function createRepositoryFetcher(config: GitHubAppConfig): FetchRepositor
 /**
  * Turns RepoLens tracking on or off for a repository the user manages.
  * Selecting re-reads visibility from GitHub first (decision D1), so a
- * repository made private since the last webhook is refused.
+ * repository made private since the last webhook is refused. Selecting
+ * also queues an index run in the same transaction (returned so the caller
+ * can dispatch it after commit); deselecting cancels any active run but
+ * keeps the index, so tracking again later is incremental.
  */
 export async function setRepositorySelection(input: {
   db: Database;
@@ -62,14 +70,15 @@ export async function setRepositorySelection(input: {
   repositoryId: number;
   selected: boolean;
   fetchRepository: FetchRepository;
-}): Promise<void> {
+}): Promise<{ indexRunId: number | null }> {
   const { db, userId, repositoryId } = input;
   const repo = await findRepositoryForUser(db, userId, repositoryId);
   if (repo === null) throw new RepositorySelectionError("not_found");
 
   if (!input.selected) {
-    if (repo.selectedAt === null) return;
+    if (repo.selectedAt === null) return { indexRunId: null };
     await db.transaction(async (tx) => {
+      await cancelActiveIndexRuns(tx, [repositoryId], "not_tracked");
       await tx
         .update(repositories)
         .set({ selectedAt: null, selectedByUserId: null, updatedAt: new Date() })
@@ -82,7 +91,7 @@ export async function setRepositorySelection(input: {
         metadata: { fullName: repo.fullName },
       });
     });
-    return;
+    return { indexRunId: null };
   }
 
   if (repo.installation.suspendedAt !== null) {
@@ -99,7 +108,7 @@ export async function setRepositorySelection(input: {
     removedAt: null,
   });
 
-  await db.transaction(async (tx) => {
+  const indexRunId = await db.transaction(async (tx) => {
     const now = new Date();
     await tx
       .update(repositories)
@@ -131,7 +140,20 @@ export async function setRepositorySelection(input: {
         metadata: { fullName: live.fullName },
       });
     }
+    if (!eligibility.eligible) {
+      if (eligibility.reason === "not_public") {
+        await purgeRepositoryIndex(tx, [repositoryId], "not_public");
+      }
+      return null;
+    }
+    const { run } = await requestIndexRun(tx, {
+      repositoryId,
+      trigger: "selection",
+      requestedByUserId: userId,
+    });
+    return run.id;
   });
 
   if (!eligibility.eligible) throw new RepositorySelectionError(eligibility.reason);
+  return { indexRunId };
 }

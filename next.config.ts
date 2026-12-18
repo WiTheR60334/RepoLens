@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
+import { withWorkflow } from "workflow/next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -14,4 +14,6 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Compiles "use workflow" / "use step" directives and adds the routes the
+// Workflow runtime calls (/.well-known/workflow/*).
+export default withWorkflow(nextConfig);

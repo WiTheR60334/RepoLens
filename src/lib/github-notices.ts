@@ -75,7 +75,10 @@ const INSTALL_NOTICES: Record<string, Notice> = {
 };
 
 const SELECTION_NOTICES: Record<string, Notice> = {
-  selected: { tone: "positive", message: "Repository is now tracked." },
+  selected: {
+    tone: "positive",
+    message: "Repository is now tracked. Indexing has started in the background.",
+  },
   deselected: { tone: "neutral", message: "Repository is no longer tracked." },
   not_public: {
     tone: "negative",
@@ -107,6 +110,26 @@ const SELECTION_NOTICES: Record<string, Notice> = {
   },
 };
 
+const INDEX_NOTICES: Record<string, Notice> = {
+  queued: { tone: "positive", message: "Indexing has started in the background." },
+  already_running: {
+    tone: "neutral",
+    message: "This repository is already being indexed. Progress is shown below.",
+  },
+  not_tracked: { tone: "negative", message: "Track the repository before indexing it." },
+  installation_suspended: {
+    tone: "negative",
+    message:
+      "This installation is suspended on GitHub. Unsuspend it to index repositories.",
+  },
+  not_found: {
+    tone: "negative",
+    message: "That repository is not available to your account.",
+  },
+  invalid: { tone: "negative", message: "That request was not valid." },
+  failed: { tone: "negative", message: "Indexing could not be started. Try again." },
+};
+
 function pick(
   table: Record<string, Notice>,
   code: string | string[] | undefined,
@@ -121,4 +144,8 @@ export function installNotice(code: string | string[] | undefined): Notice | nul
 
 export function selectionNotice(code: string | string[] | undefined): Notice | null {
   return pick(SELECTION_NOTICES, code);
+}
+
+export function indexNotice(code: string | string[] | undefined): Notice | null {
+  return pick(INDEX_NOTICES, code);
 }
