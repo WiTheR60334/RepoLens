@@ -8,18 +8,18 @@ The approved plan numbered repository bootstrap as Stage 0 and the database foun
 
 ## Status
 
-| Stage | Scope                                | Status                          |
-| ----- | ------------------------------------ | ------------------------------- |
-| 1     | Project foundation                   | **Complete, awaiting approval** |
-| 2     | Sign-in and GitHub access            | Not started (needs decision D2) |
-| 3     | Webhook intake and workflow skeleton | Not started                     |
-| 4     | Repository indexing                  | Not started                     |
-| 5     | History and correlation              | Not started                     |
-| 6     | Intelligent triage                   | Not started                     |
-| 7     | Investigation engine                 | Not started                     |
-| 8     | Human review and feedback            | Not started                     |
-| 9     | Engineering insights                 | Not started                     |
-| 10    | Demo, evaluation and hardening       | Not started                     |
+| Stage | Scope                                | Status                           |
+| ----- | ------------------------------------ | -------------------------------- |
+| 1     | Project foundation                   | **Complete, merged 18 Dec 2026** |
+| 2     | Sign-in and GitHub access            | Not started, awaiting go-ahead   |
+| 3     | Webhook intake and workflow skeleton | Not started                      |
+| 4     | Repository indexing                  | Not started                      |
+| 5     | History and correlation              | Not started                      |
+| 6     | Intelligent triage                   | Not started                      |
+| 7     | Investigation engine                 | Not started                      |
+| 8     | Human review and feedback            | Not started                      |
+| 9     | Engineering insights                 | Not started                      |
+| 10    | Demo, evaluation and hardening       | Not started                      |
 
 ## Stage 1: Project foundation
 
@@ -60,26 +60,40 @@ The approved plan numbered repository bootstrap as Stage 0 and the database foun
 | `next start` with database     | `/api/health` 200 `{"status":"ok"...}`; dashboard shows "Connected"                     |
 | `next start`, database stopped | `/api/health` 503 `reason: "unreachable"`; dashboard shows "Unavailable"; pool recovers |
 
+After the repository was attached: GitHub Actions passed on PR 1 and on `main` (including the integration tests against `pgvector/pgvector:pg18`), and the Vercel preview and production builds succeeded.
+
 ### Not verified in this stage
 
 - **Neon itself.** No Neon credentials were available, so the health check and migrations were tested against a local Postgres with pgvector, not against Neon.
-- **CI workflow.** No GitHub repository is attached yet, so `.github/workflows/ci.yml` has not run.
-- **Vercel deployment.** Not deployed; the plan's "empty shell deploys to \*.vercel.app" exit criterion needs a repository and a Vercel project.
+- **Live health on Vercel.** Preview and production deployments build successfully; `/api/health` on them depends on `DATABASE_URL` being set in Vercel and was not checked from the build environment.
 
 ### Deferred, with reason
 
 - `users`, `accounts`, `sessions`, `repositories`, `github_installations` tables move to Stage 2, because the auth library (decision D2) defines the user and session tables.
 
-## Open decisions (from the approved plan)
+## Decisions
 
-| #   | Decision                         | Recommended                                  | Needed by |
-| --- | -------------------------------- | -------------------------------------------- | --------- |
-| D1  | Private repositories in App mode | Public repositories only in v1               | Stage 2   |
-| D2  | Sign-in library                  | Better Auth with GitHub OAuth                | Stage 2   |
-| D3  | GitHub token for demo mode       | Signed-in user's token                       | Stage 2   |
-| D4  | Who can trigger AI in demo mode  | Signed-in users with daily budgets           | Stage 6   |
-| D5  | Embedding model                  | gemini-embedding-001 at 768 dims, normalized | Stage 4   |
+### Approved (18 Dec 2026)
+
+| #   | Decision                         | Choice                                                                                                                                  |
+| --- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Private repositories in App mode | Public repositories only in v1. Keep the architecture extensible so private repositories can be supported later through the GitHub App. |
+| D2  | Sign-in library                  | Better Auth with GitHub sign-in.                                                                                                        |
+| D3  | GitHub token for demo mode       | The signed-in user's own GitHub OAuth access token for demo-mode API requests.                                                          |
+
+What these mean for the build:
+
+- **D1:** visibility is checked at connect time and before every index run, behind the `PUBLIC_REPOSITORIES_ONLY` setting (default `true`). `repositories.visibility` and `repositories.mode` are stored, so allowing private App-mode repositories later is a policy change, not a schema change.
+- **D2:** Better Auth owns the `users`, `accounts` and `sessions` tables, which arrive in Stage 2 through Drizzle migrations.
+- **D3:** demo-mode GitHub calls use the signed-in user's token, read-only, so rate limits are per user (5,000 requests an hour) rather than shared per Vercel IP. Tokens are stored only by the auth library, encrypted at rest.
+
+### Still open
+
+| #   | Decision                        | Recommended                                  | Needed by |
+| --- | ------------------------------- | -------------------------------------------- | --------- |
+| D4  | Who can trigger AI in demo mode | Signed-in users with daily budgets           | Stage 6   |
+| D5  | Embedding model                 | gemini-embedding-001 at 768 dims, normalized | Stage 4   |
 
 ## Next: Stage 2 (after approval)
 
-GitHub sign-in (D2), GitHub App registration and installation callback, Octokit factories for app, installation and user tokens, pagination and rate-limit wrapper, public-only check (D1), and the identity tables. Exit: a user signs in, installs the App on a public repo and sees it listed; a private repo is refused.
+GitHub sign-in with Better Auth (D2), GitHub App registration and installation callback, Octokit factories for app, installation and user tokens, pagination and rate-limit wrapper, public-only check (D1), demo-mode requests with the user's own token (D3), and the identity tables. Exit: a user signs in, installs the App on a public repo and sees it listed; a private repo is refused.
