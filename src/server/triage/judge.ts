@@ -24,19 +24,33 @@ import { DUPLICATE_PROMPT_VERSION } from "@/server/triage/versions";
 
 export const MAX_CANDIDATE_BODY_CHARS = 1_500;
 
+/** Non-empty text, clipped to `max` characters rather than rejected. */
+const clippedText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .transform((text) => text.slice(0, max));
+
+const clippedList = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(item).transform((items) => items.slice(0, max));
+
+/**
+ * Kept deliberately loose for the model (see toResponseJsonSchema): IDs are
+ * plain strings and unknown IDs are dropped by rankJudgedCandidates.
+ */
 export const judgementSchema = z.object({
-  assessments: z
-    .array(
-      z.object({
-        candidate_id: z.string().regex(/^C\d{1,2}$/),
-        verdict: z.enum(DUPLICATE_VERDICTS),
-        confidence: z.enum(VERDICT_CONFIDENCES),
-        explanation: z.string().trim().min(1).max(600),
-        shared_signals: z.array(z.string().trim().min(1).max(200)).max(5),
-        differences: z.array(z.string().trim().min(1).max(200)).max(5),
-      }),
-    )
-    .max(20),
+  assessments: clippedList(
+    z.object({
+      candidate_id: z.string().trim(),
+      verdict: z.enum(DUPLICATE_VERDICTS),
+      confidence: z.enum(VERDICT_CONFIDENCES),
+      explanation: clippedText(600),
+      shared_signals: clippedList(clippedText(200), 5),
+      differences: clippedList(clippedText(200), 5),
+    }),
+    20,
+  ),
 });
 
 export type Judgement = z.infer<typeof judgementSchema>;
@@ -158,7 +172,9 @@ export function rankJudgedCandidates(
 ): RankedSuggestion[] {
   const answers = new Map<number, Judgement["assessments"][number]>();
   for (const assessment of judgement?.assessments ?? []) {
-    const index = Number(assessment.candidate_id.slice(1)) - 1;
+    const match = /^C(\d{1,2})$/i.exec(assessment.candidate_id);
+    if (!match) continue;
+    const index = Number(match[1]) - 1;
     if (index < 0 || index >= candidates.length || answers.has(index)) continue;
     answers.set(index, assessment);
   }

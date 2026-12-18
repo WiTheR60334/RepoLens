@@ -14,29 +14,35 @@ import { CLASSIFY_PROMPT_VERSION } from "@/server/triage/versions";
  * in the issue is dropped rather than shown.
  */
 
-const shortText = (max: number) => z.string().trim().min(1).max(max);
+/** Non-empty text, clipped to `max` characters rather than rejected. */
+const shortText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .transform((text) => text.slice(0, max));
+
+/** A list clipped to `max` entries rather than rejected. */
+const clippedList = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(item).transform((items) => items.slice(0, max));
 
 export const classificationSchema = z.object({
   category: z.enum(ISSUE_CATEGORIES),
   summary: shortText(400).describe("One or two factual sentences; no speculation."),
-  symptoms: z
-    .array(shortText(200))
-    .max(8)
-    .describe("Observable behaviour the reporter describes."),
-  components: z
-    .array(shortText(80))
-    .max(6)
-    .describe("Parts of the software involved, named as the issue names them."),
-  error_messages: z
-    .array(shortText(300))
-    .max(6)
-    .describe("Error messages copied verbatim from the issue; empty if none."),
+  symptoms: clippedList(shortText(200), 8).describe(
+    "Observable behaviour the reporter describes.",
+  ),
+  components: clippedList(shortText(80), 6).describe(
+    "Parts of the software involved, named as the issue names them.",
+  ),
+  error_messages: clippedList(shortText(300), 6).describe(
+    "Error messages copied verbatim from the issue; empty if none.",
+  ),
   suggested_priority: z.enum(ISSUE_PRIORITIES),
   priority_rationale: shortText(300),
-  missing_information: z
-    .array(shortText(200))
-    .max(6)
-    .describe("Details a maintainer would need that the issue does not give."),
+  missing_information: clippedList(shortText(200), 6).describe(
+    "Details a maintainer would need that the issue does not give.",
+  ),
   has_sufficient_detail: z
     .boolean()
     .describe("False when the issue is too vague to understand or compare."),

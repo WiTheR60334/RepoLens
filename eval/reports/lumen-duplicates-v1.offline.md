@@ -1,8 +1,8 @@
 # Duplicate detection evaluation: lumen-duplicates v1
 
-- Provider: **offline (lexical baseline)**; models: classify `gemini-3.5-flash-lite`, duplicates `gemini-3.8-flash`, embeddings `gemini-embedding-001`
+- Provider: **offline (lexical baseline)**; models: classify `gemini-3.5-flash-lite`, duplicates `gemini-3.5-flash-lite`, embeddings `gemini-embedding-001`
 - Pipeline `classify-v1+duplicates-v1+hybrid-rrf-v1`; candidates judged per issue: 8
-- 52 issues, 16 labelled duplicate pairs; run 2026-12-18T07:34:17.583Z
+- 52 issues, 16 labelled duplicate pairs; run 2026-12-18T08:57:15.418Z
 - Model requests: 104, cached answers: 0, provider errors: 0
 
 ## Duplicate detection (pair level)

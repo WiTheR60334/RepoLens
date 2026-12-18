@@ -163,6 +163,8 @@ describe("rankJudgedCandidates", () => {
     const ranked = rankJudgedCandidates(candidates, {
       assessments: [
         assessment("C9", "duplicate"),
+        assessment("candidate 2", "duplicate"),
+        assessment("C", "duplicate"),
         assessment("C1", "not_related"),
         assessment("C1", "duplicate"),
       ],

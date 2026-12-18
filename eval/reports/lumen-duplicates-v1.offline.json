@@ -8,7 +8,7 @@
   "provider": "offline (lexical baseline)",
   "models": {
     "classify": "gemini-3.5-flash-lite",
-    "duplicate": "gemini-3.8-flash",
+    "duplicate": "gemini-3.5-flash-lite",
     "embedding": "gemini-embedding-001"
   },
   "versions": {
@@ -18,7 +18,7 @@
     "retrieval": "hybrid-rrf-v1"
   },
   "candidateLimit": 8,
-  "createdAt": "2026-12-18T07:34:17.583Z",
+  "createdAt": "2026-12-18T08:57:15.418Z",
   "duplicates": {
     "strict": {
       "truePositives": 5,

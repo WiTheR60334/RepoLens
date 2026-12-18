@@ -67,13 +67,50 @@ export function sha256(value: string): string {
 }
 
 /** JSON Schema for Gemini's structured output, derived from the Zod schema. */
+/**
+ * Keywords left out of the schema sent to the model. Gemini compiles the
+ * response schema into a decoding constraint, and length, count and pattern
+ * limits multiply its states until requests fail with "too many states for
+ * serving" (seen with nested arrays of objects). The Zod schema still
+ * validates the answer and clips lengths after parsing.
+ */
+const MODEL_SCHEMA_OMITTED_KEYWORDS = new Set([
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+]);
+
+function stripConstraints(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripConstraints);
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (MODEL_SCHEMA_OMITTED_KEYWORDS.has(key)) continue;
+    // Property names are data, not keywords: keep them all.
+    out[key] =
+      key === "properties" && child !== null && typeof child === "object"
+        ? Object.fromEntries(
+            Object.entries(child).map(([name, schema]) => [
+              name,
+              stripConstraints(schema),
+            ]),
+          )
+        : stripConstraints(child);
+  }
+  return out;
+}
+
+/** The JSON Schema sent as `responseJsonSchema`: the input side of the Zod schema, without size limits. */
 export function toResponseJsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const json = z.toJSONSchema(schema, { target: "draft-2020-12" }) as Record<
+  const json = z.toJSONSchema(schema, { target: "draft-2020-12", io: "input" }) as Record<
     string,
     unknown
   >;
   delete json.$schema;
-  return json;
+  return stripConstraints(json) as Record<string, unknown>;
 }
 
 const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

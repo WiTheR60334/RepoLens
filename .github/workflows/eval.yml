@@ -2,7 +2,7 @@ name: Duplicate detection eval
 
 # Runs the labelled duplicate-detection evaluation against real Gemini.
 # Start it from the Actions tab ("Run workflow"). Needs the repository
-# secret GEMINI_API_KEY. Uses about 110 Gemini requests per run (1 embedding
+# secret GEMINI_API_KEY. Uses about 100 Flash-Lite requests per run (1 embedding
 # batch plus one classification and at most one duplicate judgement per
 # issue); cached answers are not reused across runs because the database
 # is fresh each time.

@@ -3,7 +3,12 @@ import "server-only";
 import type { ServerEnv } from "@/server/env";
 
 export const DEFAULT_CLASSIFY_MODEL = "gemini-3.5-flash-lite";
-export const DEFAULT_DUPLICATE_MODEL = "gemini-3.8-flash";
+/**
+ * Flash-Lite for judging too: on the free tier Gemini 3.8 Flash allows about
+ * 20 requests a day (one evaluation needs about 50), Flash-Lite about 500.
+ * Set GEMINI_DUPLICATE_MODEL on a paid tier to use a larger model.
+ */
+export const DEFAULT_DUPLICATE_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001";
 
 export type AiConfig = {
