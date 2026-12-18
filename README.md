@@ -4,7 +4,7 @@
 
 Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
 
-Status: Stage 1 (project foundation) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+Status: Stage 2 (GitHub integration) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 ## Requirements
 
@@ -23,6 +23,10 @@ npm run dev                  # http://localhost:3000
 For Neon, copy the **pooled** connection string into `DATABASE_URL` and the **direct** one into `DATABASE_URL_UNPOOLED` from the Neon console's Connect dialog.
 
 Check the database connection at `http://localhost:3000/api/health`.
+
+### GitHub (optional)
+
+Without GitHub variables the app runs, `/repos` says GitHub is not configured, and the public demo at `/demo` works anonymously. To enable sign-in, the GitHub App and webhooks, register an OAuth App and a GitHub App as described in [docs/github-app.md](docs/github-app.md) and fill in the two variable groups in `.env.local`.
 
 ## Scripts
 
@@ -45,4 +49,5 @@ Integration tests **drop and recreate** the `public` schema of `TEST_DATABASE_UR
 
 1. Import the repository into Vercel (framework preset: Next.js).
 2. Add `DATABASE_URL` (Neon pooled string) under Project Settings → Environment Variables, or connect Neon through the Vercel Marketplace integration.
-3. Run `npm run db:migrate` against the Neon database before the first deploy.
+3. Run `npm run db:migrate` against the Neon database before deploying a version with new migrations.
+4. For GitHub features, add the variables from [docs/github-app.md](docs/github-app.md) and register the production URLs there.

@@ -100,3 +100,83 @@ describe(".env.example", () => {
     }
   });
 });
+
+describe("GitHub variable groups", () => {
+  const signIn = {
+    BETTER_AUTH_SECRET: "a".repeat(32),
+    BETTER_AUTH_URL: "https://repolens.example.test/",
+    GITHUB_OAUTH_CLIENT_ID: "Ov23li-client",
+    GITHUB_OAUTH_CLIENT_SECRET: "oauth-secret",
+  };
+  const app = {
+    GITHUB_APP_ID: "123456",
+    GITHUB_APP_SLUG: "repolens-dev",
+    GITHUB_APP_CLIENT_ID: "Iv23li-client",
+    GITHUB_APP_CLIENT_SECRET: "app-secret",
+    GITHUB_APP_PRIVATE_KEY:
+      "-----BEGIN RSA PRIVATE KEY-----\\nMIIEabc\\n-----END RSA PRIVATE KEY-----",
+    GITHUB_APP_WEBHOOK_SECRET: "w".repeat(24),
+  };
+
+  it("leaves GitHub features unconfigured when no group variables are set", () => {
+    const env = parseServerEnv({ DATABASE_URL: validDatabaseUrl });
+    expect(env.BETTER_AUTH_SECRET).toBeUndefined();
+    expect(env.GITHUB_APP_ID).toBeUndefined();
+    expect(env.PUBLIC_REPOSITORIES_ONLY).toBe(true);
+  });
+
+  it("accepts complete groups, trims the URL and unescapes the private key", () => {
+    const env = parseServerEnv({ DATABASE_URL: validDatabaseUrl, ...signIn, ...app });
+    expect(env.BETTER_AUTH_URL).toBe("https://repolens.example.test");
+    expect(env.GITHUB_APP_PRIVATE_KEY).toBe(
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----",
+    );
+  });
+
+  it("names every missing variable of a partly configured group", () => {
+    try {
+      parseServerEnv({ DATABASE_URL: validDatabaseUrl, ...signIn, GITHUB_APP_ID: "1" });
+      expect.unreachable("should have thrown");
+    } catch (error) {
+      const issues = (error as EnvValidationError).issues;
+      expect(issues).toContain(
+        "GITHUB_APP_WEBHOOK_SECRET: is required when any GitHub App variable is set",
+      );
+      expect(issues).toHaveLength(5);
+    }
+  });
+
+  it("requires sign-in to be configured for the GitHub App", () => {
+    expect(() => parseServerEnv({ DATABASE_URL: validDatabaseUrl, ...app })).toThrowError(
+      /BETTER_AUTH_SECRET: GitHub App installs need GitHub sign-in/,
+    );
+  });
+
+  it("rejects short secrets and keys that are not PEM, without echoing them", () => {
+    try {
+      parseServerEnv({
+        DATABASE_URL: validDatabaseUrl,
+        ...signIn,
+        ...app,
+        BETTER_AUTH_SECRET: "tooshort-secret",
+        GITHUB_APP_PRIVATE_KEY: "not-a-key-secretvalue",
+      });
+      expect.unreachable("should have thrown");
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toMatch(/BETTER_AUTH_SECRET: must be at least 32 characters/);
+      expect(message).toMatch(/GITHUB_APP_PRIVATE_KEY: must be a PEM private key/);
+      expect(message).not.toContain("tooshort-secret");
+      expect(message).not.toContain("secretvalue");
+    }
+  });
+
+  it("refuses to turn off the public-only policy in v1 (decision D1)", () => {
+    expect(() =>
+      parseServerEnv({
+        DATABASE_URL: validDatabaseUrl,
+        PUBLIC_REPOSITORIES_ONLY: "false",
+      }),
+    ).toThrowError(/PUBLIC_REPOSITORIES_ONLY: must be true/);
+  });
+});

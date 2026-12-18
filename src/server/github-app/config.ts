@@ -1,0 +1,59 @@
+import "server-only";
+
+import { getServerEnv, type ServerEnv } from "@/server/env";
+
+export type GitHubAppConfig = {
+  appId: string;
+  slug: string;
+  clientId: string;
+  clientSecret: string;
+  privateKey: string;
+  webhookSecret: string;
+  /** Public origin, used to build the App's user-authorization callback URL. */
+  baseUrl: string;
+  /** Signs install state; derived per purpose from BETTER_AUTH_SECRET. */
+  stateSecret: string;
+  /** True when the app is served over HTTPS; cookies are then Secure. */
+  secureCookies: boolean;
+};
+
+/** GitHub App settings, or null when the App is not configured. */
+export function getGitHubAppConfig(
+  env: ServerEnv = getServerEnv(),
+): GitHubAppConfig | null {
+  if (
+    env.GITHUB_APP_ID === undefined ||
+    env.GITHUB_APP_SLUG === undefined ||
+    env.GITHUB_APP_CLIENT_ID === undefined ||
+    env.GITHUB_APP_CLIENT_SECRET === undefined ||
+    env.GITHUB_APP_PRIVATE_KEY === undefined ||
+    env.GITHUB_APP_WEBHOOK_SECRET === undefined ||
+    env.BETTER_AUTH_SECRET === undefined ||
+    env.BETTER_AUTH_URL === undefined
+  ) {
+    return null;
+  }
+  return {
+    appId: env.GITHUB_APP_ID,
+    slug: env.GITHUB_APP_SLUG,
+    clientId: env.GITHUB_APP_CLIENT_ID,
+    clientSecret: env.GITHUB_APP_CLIENT_SECRET,
+    privateKey: env.GITHUB_APP_PRIVATE_KEY,
+    webhookSecret: env.GITHUB_APP_WEBHOOK_SECRET,
+    baseUrl: env.BETTER_AUTH_URL,
+    stateSecret: env.BETTER_AUTH_SECRET,
+    secureCookies: env.BETTER_AUTH_URL.startsWith("https://"),
+  };
+}
+
+/**
+ * The repository permissions RepoLens needs, and the only ones it asks for
+ * when it mints an installation token. The App registration additionally
+ * grants Issues: write, reserved for posting comments a person approved
+ * (Stage 8); no code path mints a write token yet.
+ */
+export const READ_ONLY_TOKEN_PERMISSIONS = {
+  metadata: "read",
+  contents: "read",
+  issues: "read",
+} as const;

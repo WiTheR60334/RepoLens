@@ -9,6 +9,10 @@ import { getServerEnv } from "@/server/env";
 import { logger } from "@/server/shared/logger";
 
 export type Database = NodePgDatabase<typeof schema>;
+/** A Drizzle transaction handle, as passed to `db.transaction()` callbacks. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** Anything that can run queries: the database or an open transaction. */
+export type Executor = Database | Transaction;
 
 /**
  * Pool sizing for Vercel Fluid compute: one small pool per function
