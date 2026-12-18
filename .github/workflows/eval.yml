@@ -8,6 +8,10 @@ name: Duplicate detection eval
 # is fresh each time.
 
 on:
+  # TEMPORARY: one pre-merge run on the Stage 4 branch; removed before merge.
+  push:
+    branches: [claude/project-thread-umxkzg]
+    paths: [.github/workflows/eval.yml]
   workflow_dispatch:
     inputs:
       classify_model:
@@ -57,6 +61,9 @@ jobs:
           EVAL_PROVIDER: offline
       - name: Gemini
         run: npm run eval:duplicates
+      - name: Print reports
+        if: always()
+        run: cat eval/reports/*.md || true
       - name: Summary
         if: always()
         run: cat eval/reports/*.gemini.md >> "$GITHUB_STEP_SUMMARY" || true
