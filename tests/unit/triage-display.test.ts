@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { degradedNote, describeRun, triageNotice } from "@/lib/triage-display";
+import {
+  degradedNote,
+  describeLastSync,
+  describeRun,
+  triageNotice,
+} from "@/lib/triage-display";
 
 describe("describeRun", () => {
   it.each([
@@ -60,5 +65,31 @@ describe("notes and notices", () => {
     expect(triageNotice("confirmed")?.message).toMatch(/nothing was changed on GitHub/);
     expect(triageNotice("<script>")).toBeNull();
     expect(triageNotice(["queued"])).toBeNull();
+  });
+});
+
+describe("describeLastSync", () => {
+  it("shows a running sync", () => {
+    expect(describeLastSync(true, null)).toEqual({ value: "Running…", hint: null });
+  });
+
+  it("explains that webhook-delivered issues are not a sync", () => {
+    const never = describeLastSync(false, null);
+    expect(never.value).toBe("Not yet");
+    expect(never.hint).toMatch(/webhook/);
+  });
+
+  it("shows the time of the last completed sync in UTC", () => {
+    expect(describeLastSync(false, new Date("2026-12-18T09:37:10.230Z"))).toEqual({
+      value: "2026-12-18 09:37 UTC",
+      hint: null,
+    });
+  });
+});
+
+describe("review notices", () => {
+  it("has its own notice for a repeated decision", () => {
+    expect(triageNotice("review_unchanged")?.message).toMatch(/already recorded/);
+    expect(triageNotice("unchanged")?.message).toMatch(/last triage/);
   });
 });

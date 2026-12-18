@@ -868,6 +868,37 @@ describe("human review", () => {
     ).toBe("cleared");
     expect(await db.select().from(duplicateReviews)).toHaveLength(0);
     expect(await db.select().from(auditLog)).toHaveLength(3);
+
+    // Undo of nothing, and a double-submitted confirmation, record nothing extra.
+    expect(
+      await reviewDuplicateSuggestion(db, {
+        userId: "maintainer",
+        suggestionId: top!.id,
+        action: "cleared",
+      }),
+    ).toBe("unchanged");
+    const twice = await Promise.all(
+      [1, 2].map(() =>
+        reviewDuplicateSuggestion(db, {
+          userId: "maintainer",
+          suggestionId: top!.id,
+          action: "confirmed",
+        }),
+      ),
+    );
+    expect(twice.sort()).toEqual(["confirmed", "unchanged"]);
+    const audits = await db.select().from(auditLog).orderBy(asc(auditLog.id));
+    expect(audits.map((a) => a.action)).toEqual([
+      "duplicate.confirmed",
+      "duplicate.rejected",
+      "duplicate.cleared",
+      "duplicate.confirmed",
+    ]);
+    expect(audits[2]!.metadata).toMatchObject({
+      issueNumber: duplicate.number,
+      candidateIssueNumber: original.number,
+      previousDecision: "rejected",
+    });
   });
 
   it("refuses reviews from people who do not manage the repository", async () => {

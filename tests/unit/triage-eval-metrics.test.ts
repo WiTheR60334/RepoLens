@@ -170,3 +170,31 @@ describe("evaluation dataset duplicates-v1", () => {
     );
   });
 });
+
+describe("verdictConfusionMatrix", () => {
+  it("counts judged pairs by label and verdict, and unretrieved labelled pairs", async () => {
+    const { verdictConfusionMatrix } = await import("@/server/triage/evaluation/harness");
+    const matrix = verdictConfusionMatrix({
+      judged: [
+        { query: 5, candidate: 1, verdict: "duplicate" },
+        { query: 5, candidate: 1, verdict: "related" }, // repeated pair: first answer counts
+        { query: 6, candidate: 2, verdict: "related" },
+        { query: 7, candidate: 3, verdict: "not_related" },
+        { query: 8, candidate: 4, verdict: "insufficient_evidence" },
+      ],
+      duplicate: [
+        [5, 1],
+        [9, 1],
+      ],
+      related: [[6, 2]],
+      hardNegative: [[7, 3]],
+    });
+    expect(matrix.duplicate).toMatchObject({ duplicate: 1, not_retrieved: 1 });
+    expect(matrix.related).toMatchObject({ related: 1, not_retrieved: 0 });
+    expect(matrix.hard_negative).toMatchObject({ not_related: 1 });
+    expect(matrix.unlabelled).toMatchObject({
+      insufficient_evidence: 1,
+      not_retrieved: 0,
+    });
+  });
+});

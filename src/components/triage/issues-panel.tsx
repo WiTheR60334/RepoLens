@@ -21,6 +21,7 @@ import {
   CATEGORY_LABELS,
   DUPLICATE_STATUS_DISPLAY,
   PRIORITY_LABELS,
+  describeLastSync,
   describeRun,
   triageNotice,
 } from "@/lib/triage-display";
@@ -87,6 +88,7 @@ export async function IssuesPanel({
   ]);
   const notice = triageNotice(query.triage);
   const active = !syncIdle || list.some((item) => describeRun(item.run).active);
+  const lastSync = describeLastSync(!syncIdle, repo.issuesSyncedAt);
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,17 +118,13 @@ export async function IssuesPanel({
               <dd className="font-medium">{overview.triagedCount}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Last sync</dt>
-              <dd className="font-medium">
-                {!syncIdle
-                  ? "Running…"
-                  : repo.issuesSyncedAt
-                    ? repo.issuesSyncedAt.toISOString().slice(0, 16).replace("T", " ") +
-                      " UTC"
-                    : "Never"}
-              </dd>
+              <dt className="text-muted-foreground">Last full sync</dt>
+              <dd className="font-medium">{lastSync.value}</dd>
             </div>
           </dl>
+          {lastSync.hint ? (
+            <p className="text-sm text-muted-foreground">{lastSync.hint}</p>
+          ) : null}
           {repo.issuesSyncError ? (
             <p className="text-sm text-destructive">
               The last sync failed: {repo.issuesSyncError}

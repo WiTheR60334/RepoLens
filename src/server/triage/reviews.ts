@@ -21,7 +21,8 @@ import { findRepositoryForUser } from "@/server/github-app/installations";
 
 export type ReviewAction = DuplicateReviewDecision | "cleared";
 
-export type ReviewOutcome = "confirmed" | "rejected" | "cleared" | "not_found";
+export type ReviewOutcome =
+  "confirmed" | "rejected" | "cleared" | "unchanged" | "not_found";
 
 export async function reviewDuplicateSuggestion(
   db: Database,
@@ -40,6 +41,7 @@ export async function reviewDuplicateSuggestion(
       triageRunId: duplicateSuggestions.triageRunId,
       verdict: duplicateSuggestions.verdict,
       repositoryId: issues.repositoryId,
+      issueNumber: issues.number,
     })
     .from(duplicateSuggestions)
     .innerJoin(issues, eq(issues.id, duplicateSuggestions.issueId))
@@ -50,16 +52,30 @@ export async function reviewDuplicateSuggestion(
   if (repo === null) return "not_found";
 
   const note = input.note?.trim().slice(0, 500) || null;
-  await db.transaction(async (tx) => {
+  const changed = await db.transaction(async (tx) => {
+    // Serialise reviews of one issue, so a double-submitted form records
+    // one decision and one audit entry, not two.
+    await tx
+      .select({ id: issues.id })
+      .from(issues)
+      .where(eq(issues.id, suggestion.issueId))
+      .for("update");
+    const pair = and(
+      eq(duplicateReviews.issueId, suggestion.issueId),
+      eq(duplicateReviews.candidateIssueId, suggestion.candidateIssueId),
+    );
+    const [existing] = await tx
+      .select({ decision: duplicateReviews.decision, note: duplicateReviews.note })
+      .from(duplicateReviews)
+      .where(pair);
+    const unchanged =
+      input.action === "cleared"
+        ? existing === undefined
+        : existing?.decision === input.action && existing.note === note;
+    if (unchanged) return false;
+
     if (input.action === "cleared") {
-      await tx
-        .delete(duplicateReviews)
-        .where(
-          and(
-            eq(duplicateReviews.issueId, suggestion.issueId),
-            eq(duplicateReviews.candidateIssueId, suggestion.candidateIssueId),
-          ),
-        );
+      await tx.delete(duplicateReviews).where(pair);
     } else {
       await tx
         .insert(duplicateReviews)
@@ -83,18 +99,27 @@ export async function reviewDuplicateSuggestion(
           },
         });
     }
+    const [candidate] = await tx
+      .select({ number: issues.number })
+      .from(issues)
+      .where(eq(issues.id, suggestion.candidateIssueId));
     await tx.insert(auditLog).values({
       actor: `user:${input.userId}`,
       action: `duplicate.${input.action}`,
       targetType: "issue",
       targetId: String(suggestion.issueId),
       metadata: {
+        issueNumber: suggestion.issueNumber,
         candidateIssueId: suggestion.candidateIssueId,
+        candidateIssueNumber: candidate?.number ?? null,
         suggestionId: suggestion.id,
         triageRunId: suggestion.triageRunId,
         modelVerdict: suggestion.verdict,
+        previousDecision: existing?.decision ?? null,
       },
     });
+    return true;
   });
+  if (!changed) return "unchanged";
   return input.action;
 }

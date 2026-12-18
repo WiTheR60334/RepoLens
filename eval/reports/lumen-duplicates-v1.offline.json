@@ -18,7 +18,7 @@
     "retrieval": "hybrid-rrf-v1"
   },
   "candidateLimit": 8,
-  "createdAt": "2026-12-18T08:57:15.418Z",
+  "createdAt": "2026-12-18T09:43:45.456Z",
   "duplicates": {
     "strict": {
       "truePositives": 5,
@@ -432,10 +432,75 @@
       }
     }
   },
+  "verdictConfusion": {
+    "duplicate": {
+      "duplicate": 5,
+      "related": 11,
+      "not_related": 0,
+      "insufficient_evidence": 0,
+      "not_retrieved": 0
+    },
+    "related": {
+      "duplicate": 1,
+      "related": 4,
+      "not_related": 0,
+      "insufficient_evidence": 0,
+      "not_retrieved": 0
+    },
+    "hard_negative": {
+      "duplicate": 2,
+      "related": 5,
+      "not_related": 7,
+      "insufficient_evidence": 0,
+      "not_retrieved": 0
+    },
+    "unlabelled": {
+      "duplicate": 3,
+      "related": 77,
+      "not_related": 265,
+      "insufficient_evidence": 0,
+      "not_retrieved": 0
+    }
+  },
+  "binaryConfusion": {
+    "truePositives": 5,
+    "falsePositives": 6,
+    "falseNegatives": 11,
+    "trueNegatives": 358
+  },
+  "judgedPairs": 380,
   "usage": {
     "providerRequests": 104,
     "cachedAnswers": 0,
-    "errors": 0
+    "errors": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "breakdown": [
+      {
+        "purpose": "classify",
+        "status": "ok",
+        "errorCode": null,
+        "calls": 52,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "purpose": "embed",
+        "status": "ok",
+        "errorCode": null,
+        "calls": 1,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      {
+        "purpose": "judge_duplicates",
+        "status": "ok",
+        "errorCode": null,
+        "calls": 51,
+        "inputTokens": 0,
+        "outputTokens": 0
+      }
+    ]
   },
   "failures": []
 }

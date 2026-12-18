@@ -146,6 +146,7 @@ const TRIAGE_NOTICES: Record<
   },
   rejected: { tone: "positive", message: "Marked as not a duplicate." },
   cleared: { tone: "neutral", message: "Decision cleared." },
+  review_unchanged: { tone: "neutral", message: "That decision was already recorded." },
   not_found: {
     tone: "negative",
     message: "That item no longer exists or is not yours to change.",
@@ -160,4 +161,27 @@ export function triageNotice(
 ): { tone: "positive" | "neutral" | "negative"; message: string } | null {
   if (typeof code !== "string") return null;
   return TRIAGE_NOTICES[code] ?? null;
+}
+
+/**
+ * The "Last full sync" cell on the issues page. A full sync imports existing
+ * issues from GitHub; issues opened or edited later arrive by webhook and do
+ * not count as a sync, so a repository tracked before triage existed shows
+ * "Not yet" until the first sync (Sync issues, or the daily catch-up).
+ */
+export function describeLastSync(
+  syncRunning: boolean,
+  syncedAt: Date | null,
+): { value: string; hint: string | null } {
+  if (syncRunning) return { value: "Running…", hint: null };
+  if (syncedAt === null) {
+    return {
+      value: "Not yet",
+      hint: "New and edited issues arrive by webhook. Older issues are imported by a full sync: use Sync issues, or wait for the daily catch-up.",
+    };
+  }
+  return {
+    value: `${syncedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`,
+    hint: null,
+  };
 }

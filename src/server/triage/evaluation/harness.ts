@@ -98,9 +98,87 @@ export type EvalReport = {
   similarityBaseline: ThresholdPoint[];
   insufficientEvidence: ReturnType<typeof flagMetrics>;
   classification: ClassificationMetrics;
-  usage: { providerRequests: number; cachedAnswers: number; errors: number };
+  /**
+   * Every judged pair and every labelled pair, by gold type (rows) and the
+   * pipeline's verdict (columns). "not_retrieved" counts labelled pairs whose
+   * earlier issue never reached the judge.
+   */
+  verdictConfusion: Record<PairGoldType, Record<PairOutcome, number>>;
+  /** Strict "duplicate" verdict against duplicate labels, over judged pairs. */
+  binaryConfusion: {
+    truePositives: number;
+    falsePositives: number;
+    falseNegatives: number;
+    trueNegatives: number;
+  };
+  judgedPairs: number;
+  usage: {
+    providerRequests: number;
+    cachedAnswers: number;
+    errors: number;
+    inputTokens: number;
+    outputTokens: number;
+    /** Calls by purpose, outcome and error code, from ai_calls. */
+    breakdown: UsageRow[];
+  };
   failures: { issue: number; error: string }[];
 };
+
+export const PAIR_GOLD_TYPES = [
+  "duplicate",
+  "related",
+  "hard_negative",
+  "unlabelled",
+] as const;
+export type PairGoldType = (typeof PAIR_GOLD_TYPES)[number];
+export const PAIR_OUTCOMES = [
+  "duplicate",
+  "related",
+  "not_related",
+  "insufficient_evidence",
+  "not_retrieved",
+] as const;
+export type PairOutcome = (typeof PAIR_OUTCOMES)[number];
+
+export type UsageRow = {
+  purpose: string;
+  status: string;
+  errorCode: string | null;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+/** Builds the verdict confusion matrix from judged pairs and labelled pairs. */
+export function verdictConfusionMatrix(input: {
+  judged: readonly { query: number; candidate: number; verdict: PairOutcome }[];
+  duplicate: readonly (readonly [number, number])[];
+  related: readonly (readonly [number, number])[];
+  hardNegative: readonly (readonly [number, number])[];
+}): Record<PairGoldType, Record<PairOutcome, number>> {
+  const key = (a: number, b: number) => `${a}->${b}`;
+  const goldType = new Map<string, PairGoldType>();
+  for (const [a, b] of input.hardNegative) goldType.set(key(a, b), "hard_negative");
+  for (const [a, b] of input.related) goldType.set(key(a, b), "related");
+  for (const [a, b] of input.duplicate) goldType.set(key(a, b), "duplicate");
+  const matrix = Object.fromEntries(
+    PAIR_GOLD_TYPES.map((row) => [
+      row,
+      Object.fromEntries(PAIR_OUTCOMES.map((col) => [col, 0])),
+    ]),
+  ) as Record<PairGoldType, Record<PairOutcome, number>>;
+  const seen = new Set<string>();
+  for (const pair of input.judged) {
+    const k = key(pair.query, pair.candidate);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    matrix[goldType.get(k) ?? "unlabelled"][pair.verdict]++;
+  }
+  for (const [k, type] of goldType) {
+    if (!seen.has(k)) matrix[type].not_retrieved++;
+  }
+  return matrix;
+}
 
 async function seedRepository(deps: TriageDeps, dataset: EvalDataset): Promise<number> {
   const db = deps.db;
@@ -249,6 +327,7 @@ export async function runDuplicateEvaluation(
   const pairKey = ([a, b]: Pair) => `${a}->${b}`;
 
   const predictedStrict: Pair[] = [];
+  const judged: { query: number; candidate: number; verdict: PairOutcome }[] = [];
   const predictedLenient: Pair[] = [];
   const retrievalOrder = new Map<number, number[]>();
   const finalOrder = new Map<number, number[]>();
@@ -265,6 +344,7 @@ export async function runDuplicateEvaluation(
     );
     for (const s of list) {
       const p: Pair = [query, numberById.get(s.candidateIssueId)!];
+      judged.push({ query: p[0], candidate: p[1], verdict: s.verdict });
       if (s.verdict === "duplicate") predictedStrict.push(p);
       if (s.verdict === "duplicate" || s.verdict === "related") predictedLenient.push(p);
     }
@@ -309,10 +389,14 @@ export async function runDuplicateEvaluation(
       ),
     }));
 
-  const usage = await db
+  const usageRows: UsageRow[] = await db
     .select({
+      purpose: aiCalls.purpose,
       status: aiCalls.status,
-      n: sql<number>`count(*)::int`,
+      errorCode: aiCalls.errorCode,
+      calls: sql<number>`count(*)::int`,
+      inputTokens: sql<number>`coalesce(sum(${aiCalls.inputTokens}), 0)::int`,
+      outputTokens: sql<number>`coalesce(sum(${aiCalls.outputTokens}), 0)::int`,
     })
     .from(aiCalls)
     .where(
@@ -321,8 +405,35 @@ export async function runDuplicateEvaluation(
         sql`${aiCalls.createdAt} >= ${startedAt}`,
       ),
     )
-    .groupBy(aiCalls.status);
-  const usageOf = (status: string) => usage.find((u) => u.status === status)?.n ?? 0;
+    .groupBy(aiCalls.purpose, aiCalls.status, aiCalls.errorCode)
+    .orderBy(aiCalls.purpose, aiCalls.status, aiCalls.errorCode);
+  const sumOf = (pick: (row: UsageRow) => number, status?: string) =>
+    usageRows
+      .filter((row) => status === undefined || row.status === status)
+      .reduce((total, row) => total + pick(row), 0);
+  const goldKeys = new Set(gold.map(pairKey));
+  const binaryConfusion = {
+    truePositives: 0,
+    falsePositives: 0,
+    falseNegatives: 0,
+    trueNegatives: 0,
+  };
+  const judgedKeys = new Set<string>();
+  for (const pair of judged) {
+    const k = pairKey([pair.query, pair.candidate]);
+    if (judgedKeys.has(k)) continue;
+    judgedKeys.add(k);
+    const isGold = goldKeys.has(k);
+    const isDuplicate = pair.verdict === "duplicate";
+    if (isGold && isDuplicate) binaryConfusion.truePositives++;
+    else if (!isGold && isDuplicate) binaryConfusion.falsePositives++;
+    else if (isGold) binaryConfusion.falseNegatives++;
+    else binaryConfusion.trueNegatives++;
+  }
+  // Gold pairs never judged are missed too.
+  binaryConfusion.falseNegatives += gold.filter(
+    (p) => !judgedKeys.has(pairKey(p)),
+  ).length;
 
   return {
     dataset: {
@@ -382,10 +493,21 @@ export async function runDuplicateEvaluation(
         predicted: runByNumber.get(item.number)?.category ?? null,
       })),
     ),
+    verdictConfusion: verdictConfusionMatrix({
+      judged,
+      duplicate: gold,
+      related,
+      hardNegative: hardNegatives,
+    }),
+    binaryConfusion,
+    judgedPairs: judgedKeys.size,
     usage: {
-      providerRequests: usageOf("ok"),
-      cachedAnswers: usageOf("cached"),
-      errors: usageOf("error"),
+      providerRequests: sumOf((row) => row.calls, "ok"),
+      cachedAnswers: sumOf((row) => row.calls, "cached"),
+      errors: sumOf((row) => row.calls, "error"),
+      inputTokens: sumOf((row) => row.inputTokens),
+      outputTokens: sumOf((row) => row.outputTokens),
+      breakdown: usageRows,
     },
     failures,
   };
@@ -403,7 +525,8 @@ export function renderReportMarkdown(report: EvalReport): string {
     `- Provider: **${report.provider}**; models: classify \`${report.models.classify}\`, duplicates \`${report.models.duplicate}\`, embeddings \`${report.models.embedding}\``,
     `- Pipeline \`${report.versions.pipeline}\`; candidates judged per issue: ${report.candidateLimit}`,
     `- ${report.dataset.issues} issues, ${report.dataset.goldPairs} labelled duplicate pairs; run ${report.createdAt}`,
-    `- Model requests: ${report.usage.providerRequests}, cached answers: ${report.usage.cachedAnswers}, provider errors: ${report.usage.errors}`,
+    `- Model requests: ${report.usage.providerRequests} succeeded, ${report.usage.errors} failed attempts (retried or recorded as failures below), ${report.usage.cachedAnswers} cached answers; tokens: ${report.usage.inputTokens} in, ${report.usage.outputTokens} out`,
+    `- Pairs judged: ${report.judgedPairs}`,
     "",
     "## Duplicate detection (pair level)",
     "",
@@ -417,6 +540,19 @@ export function renderReportMarkdown(report: EvalReport): string {
     `- Hard negatives: ${d.hardNegativesRetrieved}/${d.hardNegativePairs} retrieved as candidates, ${d.hardNegativesPredictedDuplicate} wrongly called duplicates`,
     `- Related (not duplicate) pairs wrongly called duplicates: ${d.relatedPredictedDuplicate}/${d.relatedPairs}`,
     `- Issues with no earlier duplicate that still got a duplicate suggestion: ${d.queriesWithoutDuplicateFlagged}/${d.queriesWithoutDuplicate}`,
+    "",
+    "### Confusion matrix: labelled pair type × verdict",
+    "",
+    'Rows are the dataset\'s label for an (issue, earlier issue) pair; unlabelled rows are other pairs the retriever sent to the judge. "Not retrieved" means the earlier issue never reached the judge.',
+    "",
+    `| Label | ${PAIR_OUTCOMES.map((o) => o.replaceAll("_", " ")).join(" | ")} |`,
+    `| --- | ${PAIR_OUTCOMES.map(() => "---").join(" | ")} |`,
+    ...PAIR_GOLD_TYPES.map(
+      (row) =>
+        `| ${row.replaceAll("_", " ")} | ${PAIR_OUTCOMES.map((col) => (row === "unlabelled" && col === "not_retrieved" ? "n/a" : report.verdictConfusion[row][col])).join(" | ")} |`,
+    ),
+    "",
+    `Binary ("duplicate" verdict vs duplicate label, over judged pairs plus unretrieved gold pairs): TP ${report.binaryConfusion.truePositives}, FP ${report.binaryConfusion.falsePositives}, FN ${report.binaryConfusion.falseNegatives}, TN ${report.binaryConfusion.trueNegatives}.`,
     "",
     "## Similarity-only baseline",
     "",
@@ -445,6 +581,21 @@ export function renderReportMarkdown(report: EvalReport): string {
       ([category, m]) => `| ${category} | ${pct(m.precision)} | ${pct(m.recall)} |`,
     ),
   ];
+  if (report.usage.breakdown.length > 0) {
+    lines.push(
+      "",
+      "## Model calls",
+      "",
+      "Every attempt is logged in ai_calls; a failed attempt that was retried appears as an error row followed by an ok row.",
+      "",
+      "| Purpose | Outcome | Error | Calls | Input tokens | Output tokens |",
+      "| --- | --- | --- | --- | --- | --- |",
+      ...report.usage.breakdown.map(
+        (row) =>
+          `| ${row.purpose} | ${row.status} | ${row.errorCode ?? ""} | ${row.calls} | ${row.inputTokens} | ${row.outputTokens} |`,
+      ),
+    );
+  }
   if (report.failures.length > 0) {
     lines.push(
       "",
