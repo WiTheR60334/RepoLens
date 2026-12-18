@@ -2,6 +2,8 @@ import "server-only";
 
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { AiProviderError } from "@/server/ai/errors";
+
 import {
   aiCalls,
   duplicateSuggestions,
@@ -61,6 +63,15 @@ export type EvalHarnessOptions = {
   waitUntil?: (until: Date) => Promise<boolean>;
   /** Called after each issue, for progress output. */
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Re-runs a step that threw a retryable provider error (overload, timeout,
+   * rate limit) this many times, as the durable workflow's step retries do
+   * in production. Default 0. Waits `stepRetryDelayMs` between tries.
+   */
+  stepRetries?: number;
+  stepRetryDelayMs?: number;
+  /** Called before each step retry, for the report. */
+  onStepRetry?: () => void;
 };
 
 export type ThresholdPoint = { threshold: number } & PairMetrics;
@@ -118,6 +129,8 @@ export type EvalReport = {
     errors: number;
     inputTokens: number;
     outputTokens: number;
+    /** Steps re-run after the gateway's own retries gave up (workflow-style retries). */
+    stepRetries: number;
     /** Calls by purpose, outcome and error code, from ai_calls. */
     breakdown: UsageRow[];
   };
@@ -244,9 +257,22 @@ async function runOne(options: EvalHarnessOptions, runId: number): Promise<void>
     classifyTriageStep,
     matchTriageStep,
   ];
+  let stepRetries = 0;
   for (const step of steps) {
     for (let guard = 0; guard < 100; guard++) {
-      const outcome = await step(options.deps, runId, owner);
+      let outcome: TriageStepOutcome;
+      try {
+        outcome = await step(options.deps, runId, owner);
+      } catch (error) {
+        const retryable = error instanceof AiProviderError && error.retryable;
+        if (!retryable || stepRetries >= (options.stepRetries ?? 0)) throw error;
+        stepRetries++;
+        options.onStepRetry?.();
+        await new Promise((resolve) =>
+          setTimeout(resolve, options.stepRetryDelayMs ?? 0),
+        );
+        continue;
+      }
       if (outcome.state === "stopped") throw new Error(`run stopped: ${outcome.reason}`);
       if (outcome.state === "waiting") {
         const ok = (await options.waitUntil?.(new Date(outcome.until))) ?? false;
@@ -280,6 +306,14 @@ export async function runDuplicateEvaluation(
   );
 
   const failures: EvalReport["failures"] = [];
+  let stepRetryCount = 0;
+  const harnessOptions: EvalHarnessOptions = {
+    ...options,
+    onStepRetry: () => {
+      stepRetryCount++;
+      options.onStepRetry?.();
+    },
+  };
   const runIds = new Map<number, number>();
   for (const [index, item] of ordered.entries()) {
     const issueId = idByNumber.get(item.number)!;
@@ -291,7 +325,7 @@ export async function runDuplicateEvaluation(
     if (request.outcome === "issue_missing") throw new Error("seeded issue missing");
     runIds.set(item.number, request.run.id);
     try {
-      await runOne(options, request.run.id);
+      await runOne(harnessOptions, request.run.id);
     } catch (error) {
       failures.push({
         issue: item.number,
@@ -507,6 +541,7 @@ export async function runDuplicateEvaluation(
       errors: sumOf((row) => row.calls, "error"),
       inputTokens: sumOf((row) => row.inputTokens),
       outputTokens: sumOf((row) => row.outputTokens),
+      stepRetries: stepRetryCount,
       breakdown: usageRows,
     },
     failures,
@@ -526,6 +561,7 @@ export function renderReportMarkdown(report: EvalReport): string {
     `- Pipeline \`${report.versions.pipeline}\`; candidates judged per issue: ${report.candidateLimit}`,
     `- ${report.dataset.issues} issues, ${report.dataset.goldPairs} labelled duplicate pairs; run ${report.createdAt}`,
     `- Model requests: ${report.usage.providerRequests} succeeded, ${report.usage.errors} failed attempts (retried or recorded as failures below), ${report.usage.cachedAnswers} cached answers; tokens: ${report.usage.inputTokens} in, ${report.usage.outputTokens} out`,
+    `- Step retries after the gateway gave up (as the workflow would): ${report.usage.stepRetries}; issues that still failed: ${report.failures.length}`,
     `- Pairs judged: ${report.judgedPairs}`,
     "",
     "## Duplicate detection (pair level)",

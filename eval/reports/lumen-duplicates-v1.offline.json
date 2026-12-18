@@ -18,7 +18,7 @@
     "retrieval": "hybrid-rrf-v1"
   },
   "candidateLimit": 8,
-  "createdAt": "2026-12-18T09:43:45.456Z",
+  "createdAt": "2026-12-18T09:58:54.533Z",
   "duplicates": {
     "strict": {
       "truePositives": 5,
@@ -475,6 +475,7 @@
     "errors": 0,
     "inputTokens": 0,
     "outputTokens": 0,
+    "stepRetries": 0,
     "breakdown": [
       {
         "purpose": "classify",

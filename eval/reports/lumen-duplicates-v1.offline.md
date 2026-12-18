@@ -2,8 +2,9 @@
 
 - Provider: **offline (lexical baseline)**; models: classify `gemini-3.5-flash-lite`, duplicates `gemini-3.5-flash-lite`, embeddings `gemini-embedding-001`
 - Pipeline `classify-v1+duplicates-v1+hybrid-rrf-v1`; candidates judged per issue: 8
-- 52 issues, 16 labelled duplicate pairs; run 2026-12-18T09:43:45.456Z
+- 52 issues, 16 labelled duplicate pairs; run 2026-12-18T09:58:54.533Z
 - Model requests: 104 succeeded, 0 failed attempts (retried or recorded as failures below), 0 cached answers; tokens: 0 in, 0 out
+- Step retries after the gateway gave up (as the workflow would): 0; issues that still failed: 0
 - Pairs judged: 380
 
 ## Duplicate detection (pair level)
