@@ -70,6 +70,10 @@ After creating the App:
 
 On Vercel, add these as Sensitive environment variables. The private key never goes into the database.
 
+The GitHub App needs sign-in, so set all four sign-in variables (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`) in the same Vercel environment as the six App variables, before deploying. With the App variables alone, environment validation fails and every request that needs the database fails with it, including `/api/health`. `BETTER_AUTH_URL` is the deployment's public origin with no trailing slash, for example `https://repo-lens-app.vercel.app`, and must match the URLs registered above. Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32`.
+
+Vercel previews are behind Vercel Authentication by default, so GitHub cannot reach a preview's webhook or callback URLs. Test the real round trip on a public origin.
+
 ## How connecting works
 
 ```
