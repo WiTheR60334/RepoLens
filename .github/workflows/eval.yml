@@ -8,10 +8,6 @@ name: Duplicate detection eval
 # is fresh each time.
 
 on:
-  # TEMPORARY: one pre-merge run on the Stage 4 branch; removed before merge.
-  push:
-    branches: [claude/project-thread-umxkzg]
-    paths: [.github/workflows/eval.yml]
   workflow_dispatch:
     inputs:
       classify_model:
