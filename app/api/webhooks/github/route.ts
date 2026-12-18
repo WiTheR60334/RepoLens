@@ -1,13 +1,15 @@
 import { getDb } from "@/server/db/client";
 import { getGitHubAppConfig } from "@/server/github-app/config";
 import { createDeliveryStore } from "@/server/github-app/webhooks/delivery-store";
-import { HANDLERS } from "@/server/github-app/webhooks/handlers";
+import { createHandlers } from "@/server/github-app/webhooks/handlers";
 import {
   MAX_WEBHOOK_BODY_BYTES,
   receiveWebhook,
 } from "@/server/github-app/webhooks/receive";
 import { dispatchIndexRuns } from "@/server/indexing/dispatch";
 import { logger } from "@/server/shared/logger";
+import { dispatchTriageRuns } from "@/server/triage/dispatch";
+import { isAutoTriageEnabled } from "@/server/triage/runtime";
 
 /**
  * POST /api/webhooks/github: GitHub App webhook receiver. Authenticated by
@@ -31,9 +33,10 @@ export async function POST(request: Request) {
     {
       secret: config.webhookSecret,
       store: createDeliveryStore(getDb()),
-      handlers: HANDLERS,
+      handlers: createHandlers({ autoTriage: isAutoTriageEnabled() }),
       logger,
       dispatchIndexRuns: (ids) => dispatchIndexRuns(getDb(), ids),
+      dispatchTriageRuns: (ids) => dispatchTriageRuns(getDb(), ids),
     },
   );
   return Response.json(response.body, {

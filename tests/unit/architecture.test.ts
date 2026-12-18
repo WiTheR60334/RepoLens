@@ -70,7 +70,7 @@ describe("product mode separation", () => {
   it("workflow functions import only the workflow SDK, the step file and pure orchestration", () => {
     // Workflow code runs in a deterministic sandbox without Node.js APIs;
     // everything with side effects belongs in a step.
-    const allowed = /^(workflow|\.\/steps|@\/server\/indexing\/drive)$/;
+    const allowed = /^(workflow|\.\/steps|@\/server\/(indexing|triage)\/drive)$/;
     const offenders = listSourceFiles(join(root, "src/workflows"))
       .filter((file) => /^\s*["']use workflow["']/m.test(readFileSync(file, "utf8")))
       .flatMap((file) =>

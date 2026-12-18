@@ -72,7 +72,8 @@ export const pushEventSchema = z.object({
 
 export const issuesEventSchema = z.object({
   action: z.string(),
-  issue: z.object({ id, number: z.number().int().positive() }),
+  /** Validated in full by the handler (triage/issues.ts) when it is stored. */
+  issue: z.looseObject({ id, number: z.number().int().positive() }),
   repository: webhookRepositorySchema,
   installation: z.object({ id }),
 });

@@ -4,7 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { Executor } from "@/server/db/client";
-import { auditLog, repositories } from "@/server/db/schema";
+import { auditLog, issues, repositories } from "@/server/db/schema";
 import { toGitHubId } from "@/server/github-api/ids";
 import { installationSnapshotFromGitHub } from "@/server/github-app/connect-installation";
 import {
@@ -25,6 +25,13 @@ import {
 } from "@/server/github-app/webhooks/payloads";
 import type { HandlerResult } from "@/server/github-app/webhooks/delivery-store";
 import { purgeRepositoryIndex, requestIndexRun } from "@/server/indexing/runs";
+import {
+  githubIssueSchema,
+  isPullRequest,
+  issueSnapshotFromGitHub,
+  upsertIssue,
+} from "@/server/triage/issues";
+import { requestTriageRun } from "@/server/triage/runs";
 
 /*
  * Webhook event handlers. Each runs inside the delivery's transaction and
@@ -199,28 +206,80 @@ async function handlePush(tx: Executor, raw: unknown): Promise<HandlerResult> {
   };
 }
 
-/** Issue actions RepoLens will analyse from Stage 3 on. */
-const ISSUE_ACTIONS = new Set(["opened", "edited", "reopened", "closed"]);
+/** Issue actions that change what RepoLens stores about an issue. */
+const ISSUE_ACTIONS = new Set([
+  "opened",
+  "edited",
+  "reopened",
+  "closed",
+  "labeled",
+  "unlabeled",
+  "transferred",
+]);
 
-async function handleIssues(tx: Executor, raw: unknown): Promise<HandlerResult> {
-  const event = issuesEventSchema.parse(raw);
-  const row = await refreshKnownRepository(
-    tx,
-    toGitHubId(event.installation.id),
-    event.repository,
-  );
-  if (row === null) return skipped("issues.repository_unknown");
-  if (row.visibility !== "public") return skipped("issues.repository_not_public");
-  if (row.selectedAt === null) return skipped("issues.repository_not_selected");
-  if (!ISSUE_ACTIONS.has(event.action)) return skipped(`issues.${event.action}.ignored`);
-  // The verified delivery is stored with its payload. Stage 3 turns it into
-  // durable workflow work; nothing else happens to it yet.
-  return processed(`issues.${event.action}.recorded`);
+export type HandlerOptions = {
+  /** Queue a triage run for new, reopened and materially edited issues. */
+  autoTriage: boolean;
+};
+
+function createIssuesHandler(options: HandlerOptions): WebhookHandler {
+  return async (tx, raw) => {
+    const event = issuesEventSchema.parse(raw);
+    const row = await refreshKnownRepository(
+      tx,
+      toGitHubId(event.installation.id),
+      event.repository,
+    );
+    if (row === null) return skipped("issues.repository_unknown");
+    if (row.visibility !== "public") return skipped("issues.repository_not_public");
+    if (row.selectedAt === null) return skipped("issues.repository_not_selected");
+    if (event.action === "deleted") {
+      await tx.delete(issues).where(eq(issues.githubIssueId, toGitHubId(event.issue.id)));
+      return processed("issues.deleted");
+    }
+    if (!ISSUE_ACTIONS.has(event.action))
+      return skipped(`issues.${event.action}.ignored`);
+    const issue = githubIssueSchema.parse(event.issue);
+    if (isPullRequest(issue)) return skipped("issues.pull_request");
+    if (event.action === "transferred") {
+      // The issue now lives in another repository; it is no longer this one's.
+      await tx.delete(issues).where(eq(issues.githubIssueId, toGitHubId(issue.id)));
+      return processed("issues.transferred");
+    }
+    const stored = await upsertIssue(tx, issueSnapshotFromGitHub(row.id, issue));
+    const wantsTriage =
+      options.autoTriage &&
+      stored.issue.state === "open" &&
+      (event.action === "opened" ||
+        event.action === "reopened" ||
+        (event.action === "edited" && stored.contentChanged));
+    if (!wantsTriage) return processed(`issues.${event.action}.stored`);
+    const trigger = event.action as "opened" | "reopened" | "edited";
+    const result = await requestTriageRun(tx, { issueId: stored.issue.id, trigger });
+    if (result.outcome === "queued" || result.outcome === "already_active") {
+      return {
+        status: "processed",
+        outcome: `issues.${event.action}.triage_${result.outcome}`,
+        triageRunIds: [result.run.id],
+      };
+    }
+    return processed(`issues.${event.action}.triage_${result.outcome}`);
+  };
 }
 
-export const HANDLERS: Record<SupportedEvent, WebhookHandler> = {
-  installation: handleInstallation,
-  installation_repositories: handleInstallationRepositories,
-  issues: handleIssues,
-  push: handlePush,
-};
+/** Handlers with the given options; the webhook route passes the live settings. */
+export function createHandlers(
+  options: HandlerOptions,
+): Record<SupportedEvent, WebhookHandler> {
+  return {
+    installation: handleInstallation,
+    installation_repositories: handleInstallationRepositories,
+    issues: createIssuesHandler(options),
+    push: handlePush,
+  };
+}
+
+/** Default handlers: new issues are queued for triage. */
+export const HANDLERS: Record<SupportedEvent, WebhookHandler> = createHandlers({
+  autoTriage: true,
+});

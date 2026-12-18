@@ -1,0 +1,441 @@
+{
+  "dataset": {
+    "name": "lumen-duplicates",
+    "version": 1,
+    "issues": 52,
+    "goldPairs": 16
+  },
+  "provider": "offline (lexical baseline)",
+  "models": {
+    "classify": "gemini-3.5-flash-lite",
+    "duplicate": "gemini-3.8-flash",
+    "embedding": "gemini-embedding-001"
+  },
+  "versions": {
+    "pipeline": "classify-v1+duplicates-v1+hybrid-rrf-v1",
+    "classifyPrompt": "classify-v1",
+    "duplicatePrompt": "duplicates-v1",
+    "retrieval": "hybrid-rrf-v1"
+  },
+  "candidateLimit": 8,
+  "createdAt": "2026-12-18T07:34:17.583Z",
+  "duplicates": {
+    "strict": {
+      "truePositives": 5,
+      "falsePositives": 6,
+      "falseNegatives": 11,
+      "precision": 0.45454545454545453,
+      "recall": 0.3125,
+      "f1": 0.3703703703703703
+    },
+    "lenient": {
+      "truePositives": 16,
+      "falsePositives": 92,
+      "falseNegatives": 0,
+      "precision": 0.14814814814814814,
+      "recall": 1,
+      "f1": 0.25806451612903225
+    },
+    "retrievalRecallAtK": 1,
+    "retrievalRecallAt3": 0.9375,
+    "finalRankingMrr": 1,
+    "hardNegativesPredictedDuplicate": 2,
+    "hardNegativesRetrieved": 14,
+    "hardNegativePairs": 14,
+    "relatedPredictedDuplicate": 1,
+    "relatedPairs": 5,
+    "queriesWithoutDuplicateFlagged": 5,
+    "queriesWithoutDuplicate": 39
+  },
+  "similarityBaseline": [
+    {
+      "threshold": 0.02,
+      "truePositives": 12,
+      "falsePositives": 37,
+      "falseNegatives": 4,
+      "precision": 0.24489795918367346,
+      "recall": 0.75,
+      "f1": 0.3692307692307692
+    },
+    {
+      "threshold": 0.03,
+      "truePositives": 12,
+      "falsePositives": 36,
+      "falseNegatives": 4,
+      "precision": 0.25,
+      "recall": 0.75,
+      "f1": 0.375
+    },
+    {
+      "threshold": 0.04,
+      "truePositives": 12,
+      "falsePositives": 36,
+      "falseNegatives": 4,
+      "precision": 0.25,
+      "recall": 0.75,
+      "f1": 0.375
+    },
+    {
+      "threshold": 0.05,
+      "truePositives": 12,
+      "falsePositives": 35,
+      "falseNegatives": 4,
+      "precision": 0.2553191489361702,
+      "recall": 0.75,
+      "f1": 0.380952380952381
+    },
+    {
+      "threshold": 0.06,
+      "truePositives": 12,
+      "falsePositives": 33,
+      "falseNegatives": 4,
+      "precision": 0.26666666666666666,
+      "recall": 0.75,
+      "f1": 0.3934426229508197
+    },
+    {
+      "threshold": 0.08,
+      "truePositives": 12,
+      "falsePositives": 31,
+      "falseNegatives": 4,
+      "precision": 0.27906976744186046,
+      "recall": 0.75,
+      "f1": 0.4067796610169491
+    },
+    {
+      "threshold": 0.09,
+      "truePositives": 12,
+      "falsePositives": 30,
+      "falseNegatives": 4,
+      "precision": 0.2857142857142857,
+      "recall": 0.75,
+      "f1": 0.4137931034482759
+    },
+    {
+      "threshold": 0.1,
+      "truePositives": 12,
+      "falsePositives": 29,
+      "falseNegatives": 4,
+      "precision": 0.2926829268292683,
+      "recall": 0.75,
+      "f1": 0.4210526315789473
+    },
+    {
+      "threshold": 0.11,
+      "truePositives": 12,
+      "falsePositives": 26,
+      "falseNegatives": 4,
+      "precision": 0.3157894736842105,
+      "recall": 0.75,
+      "f1": 0.44444444444444436
+    },
+    {
+      "threshold": 0.12,
+      "truePositives": 12,
+      "falsePositives": 26,
+      "falseNegatives": 4,
+      "precision": 0.3157894736842105,
+      "recall": 0.75,
+      "f1": 0.44444444444444436
+    },
+    {
+      "threshold": 0.13,
+      "truePositives": 11,
+      "falsePositives": 24,
+      "falseNegatives": 5,
+      "precision": 0.3142857142857143,
+      "recall": 0.6875,
+      "f1": 0.43137254901960786
+    },
+    {
+      "threshold": 0.14,
+      "truePositives": 11,
+      "falsePositives": 21,
+      "falseNegatives": 5,
+      "precision": 0.34375,
+      "recall": 0.6875,
+      "f1": 0.4583333333333333
+    },
+    {
+      "threshold": 0.15,
+      "truePositives": 11,
+      "falsePositives": 19,
+      "falseNegatives": 5,
+      "precision": 0.36666666666666664,
+      "recall": 0.6875,
+      "f1": 0.47826086956521735
+    },
+    {
+      "threshold": 0.16,
+      "truePositives": 11,
+      "falsePositives": 15,
+      "falseNegatives": 5,
+      "precision": 0.4230769230769231,
+      "recall": 0.6875,
+      "f1": 0.5238095238095238
+    },
+    {
+      "threshold": 0.19,
+      "truePositives": 11,
+      "falsePositives": 13,
+      "falseNegatives": 5,
+      "precision": 0.4583333333333333,
+      "recall": 0.6875,
+      "f1": 0.5499999999999999
+    },
+    {
+      "threshold": 0.2,
+      "truePositives": 11,
+      "falsePositives": 9,
+      "falseNegatives": 5,
+      "precision": 0.55,
+      "recall": 0.6875,
+      "f1": 0.6111111111111112
+    },
+    {
+      "threshold": 0.23,
+      "truePositives": 11,
+      "falsePositives": 7,
+      "falseNegatives": 5,
+      "precision": 0.6111111111111112,
+      "recall": 0.6875,
+      "f1": 0.6470588235294118
+    },
+    {
+      "threshold": 0.24,
+      "truePositives": 10,
+      "falsePositives": 6,
+      "falseNegatives": 6,
+      "precision": 0.625,
+      "recall": 0.625,
+      "f1": 0.625
+    },
+    {
+      "threshold": 0.25,
+      "truePositives": 10,
+      "falsePositives": 5,
+      "falseNegatives": 6,
+      "precision": 0.6666666666666666,
+      "recall": 0.625,
+      "f1": 0.6451612903225806
+    },
+    {
+      "threshold": 0.26,
+      "truePositives": 10,
+      "falsePositives": 4,
+      "falseNegatives": 6,
+      "precision": 0.7142857142857143,
+      "recall": 0.625,
+      "f1": 0.6666666666666666
+    },
+    {
+      "threshold": 0.29,
+      "truePositives": 8,
+      "falsePositives": 4,
+      "falseNegatives": 8,
+      "precision": 0.6666666666666666,
+      "recall": 0.5,
+      "f1": 0.5714285714285715
+    },
+    {
+      "threshold": 0.33,
+      "truePositives": 8,
+      "falsePositives": 3,
+      "falseNegatives": 8,
+      "precision": 0.7272727272727273,
+      "recall": 0.5,
+      "f1": 0.5925925925925926
+    },
+    {
+      "threshold": 0.34,
+      "truePositives": 5,
+      "falsePositives": 2,
+      "falseNegatives": 11,
+      "precision": 0.7142857142857143,
+      "recall": 0.3125,
+      "f1": 0.43478260869565216
+    },
+    {
+      "threshold": 0.35,
+      "truePositives": 4,
+      "falsePositives": 2,
+      "falseNegatives": 12,
+      "precision": 0.6666666666666666,
+      "recall": 0.25,
+      "f1": 0.36363636363636365
+    },
+    {
+      "threshold": 0.37,
+      "truePositives": 4,
+      "falsePositives": 0,
+      "falseNegatives": 12,
+      "precision": 1,
+      "recall": 0.25,
+      "f1": 0.4
+    },
+    {
+      "threshold": 0.42,
+      "truePositives": 3,
+      "falsePositives": 0,
+      "falseNegatives": 13,
+      "precision": 1,
+      "recall": 0.1875,
+      "f1": 0.3157894736842105
+    },
+    {
+      "threshold": 0.5,
+      "truePositives": 2,
+      "falsePositives": 0,
+      "falseNegatives": 14,
+      "precision": 1,
+      "recall": 0.125,
+      "f1": 0.2222222222222222
+    },
+    {
+      "threshold": 0.51,
+      "truePositives": 2,
+      "falsePositives": 0,
+      "falseNegatives": 14,
+      "precision": 1,
+      "recall": 0.125,
+      "f1": 0.2222222222222222
+    },
+    {
+      "threshold": 0.6,
+      "truePositives": 1,
+      "falsePositives": 0,
+      "falseNegatives": 15,
+      "precision": 1,
+      "recall": 0.0625,
+      "f1": 0.11764705882352941
+    },
+    {
+      "threshold": 0.67,
+      "truePositives": 1,
+      "falsePositives": 0,
+      "falseNegatives": 15,
+      "precision": 1,
+      "recall": 0.0625,
+      "f1": 0.11764705882352941
+    },
+    {
+      "threshold": 0.7,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    {
+      "threshold": 0.75,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    {
+      "threshold": 0.8,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    {
+      "threshold": 0.85,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    {
+      "threshold": 0.9,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    {
+      "threshold": 0.95,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 16,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    }
+  ],
+  "insufficientEvidence": {
+    "truePositives": 3,
+    "falsePositives": 0,
+    "falseNegatives": 1,
+    "precision": 1,
+    "recall": 0.75
+  },
+  "classification": {
+    "total": 52,
+    "correct": 26,
+    "accuracy": 0.5,
+    "confusion": {
+      "feature_request": {
+        "feature_request": 7,
+        "other": 2,
+        "question": 1,
+        "bug": 1
+      },
+      "bug": {
+        "other": 13,
+        "bug": 12,
+        "question": 2,
+        "documentation": 3
+      },
+      "documentation": {
+        "documentation": 4
+      },
+      "question": {
+        "documentation": 2,
+        "question": 3
+      },
+      "other": {
+        "bug": 1,
+        "documentation": 1
+      }
+    },
+    "perCategory": {
+      "feature_request": {
+        "precision": 1,
+        "recall": 0.6363636363636364
+      },
+      "bug": {
+        "precision": 0.8571428571428571,
+        "recall": 0.4
+      },
+      "documentation": {
+        "precision": 0.4,
+        "recall": 1
+      },
+      "question": {
+        "precision": 0.5,
+        "recall": 0.6
+      },
+      "other": {
+        "precision": 0,
+        "recall": 0
+      }
+    }
+  },
+  "usage": {
+    "providerRequests": 104,
+    "cachedAnswers": 0,
+    "errors": 0
+  },
+  "failures": []
+}

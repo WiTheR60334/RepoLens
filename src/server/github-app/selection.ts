@@ -10,6 +10,7 @@ import {
   purgeRepositoryIndex,
   requestIndexRun,
 } from "@/server/indexing/runs";
+import { cancelActiveTriageRuns } from "@/server/triage/runs";
 import type { GitHubAppConfig } from "@/server/github-app/config";
 import {
   findRepositoryForUser,
@@ -79,6 +80,7 @@ export async function setRepositorySelection(input: {
     if (repo.selectedAt === null) return { indexRunId: null };
     await db.transaction(async (tx) => {
       await cancelActiveIndexRuns(tx, [repositoryId], "not_tracked");
+      await cancelActiveTriageRuns(tx, [repositoryId], "not_tracked");
       await tx
         .update(repositories)
         .set({ selectedAt: null, selectedByUserId: null, updatedAt: new Date() })

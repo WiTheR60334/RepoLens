@@ -4,7 +4,7 @@
 
 Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
 
-Status: Stage 3 (repository indexing) of 10. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+Status: Stage 4 (intelligent issue triage) of 10, awaiting review. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 ## Requirements
 
@@ -39,6 +39,7 @@ Without GitHub variables the app runs, `/repos` says GitHub is not configured, a
 | `npm run typecheck`        | Route type generation + `tsc --noEmit`        |
 | `npm test`                 | Unit tests                                    |
 | `npm run test:integration` | Integration tests; needs `TEST_DATABASE_URL`  |
+| `npm run eval:duplicates`  | Duplicate-detection precision/recall report   |
 | `npm run check`            | Lint, format check, type check and unit tests |
 | `npm run db:generate`      | Generate a migration from schema changes      |
 | `npm run db:migrate`       | Apply migrations                              |
@@ -56,3 +57,9 @@ Integration tests **drop and recreate** the `public` schema of `TEST_DATABASE_UR
 ### Indexing locally
 
 `npm run dev` runs workflows on the Workflow SDK's local world (state in `.next/workflow-data`). Inspect runs with `npx workflow web`. Indexing limits are optional `INDEX_*` variables; see `.env.example`.
+
+### Issue triage
+
+Set `GEMINI_API_KEY` (a Google AI Studio key) to classify issues and suggest duplicates for tracked repositories. Without it, issues are still imported and the issue pages say triage is not configured. Models, the daily request budget and limits are optional variables in `.env.example`. Triage never changes anything on GitHub; people confirm or reject duplicate suggestions in RepoLens.
+
+`npm run eval:duplicates` measures duplicate detection on the labelled dataset in `eval/datasets/` (offline baseline by default; `EVAL_PROVIDER=gemini` with a key for real models). See [eval/README.md](eval/README.md).

@@ -17,6 +17,7 @@ import {
 import { dispatchIndexRun } from "@/server/indexing/dispatch";
 import { requestManualIndexRun } from "@/server/indexing/requests";
 import { logger } from "@/server/shared/logger";
+import { dispatchIssueSync } from "@/server/triage/dispatch";
 
 const formSchema = z.object({
   repositoryId: z.coerce.number().int().positive(),
@@ -45,6 +46,8 @@ export async function setRepositoryTracking(formData: FormData) {
       fetchRepository: createRepositoryFetcher(config),
     });
     if (indexRunId !== null) await dispatchIndexRun(getDb(), indexRunId);
+    // Mirror the repository's issues so new issues have history to match.
+    if (input.data.selected) await dispatchIssueSync(getDb(), input.data.repositoryId);
     outcome = input.data.selected ? "selected" : "deselected";
   } catch (raw) {
     if (raw instanceof RepositorySelectionError) {

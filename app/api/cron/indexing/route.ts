@@ -7,6 +7,8 @@ import { getServerEnv } from "@/server/env";
 import { runIndexingCatchUp } from "@/server/indexing/catch-up";
 import { dispatchIndexRuns } from "@/server/indexing/dispatch";
 import { logger } from "@/server/shared/logger";
+import { runTriageCatchUp } from "@/server/triage/catch-up";
+import { dispatchIssueSync, dispatchTriageRuns } from "@/server/triage/dispatch";
 
 function authorized(header: string | null, secret: string): boolean {
   const expected = Buffer.from(`Bearer ${secret}`);
@@ -17,7 +19,8 @@ function authorized(header: string | null, secret: string): boolean {
 /**
  * GET /api/cron/indexing: daily catch-up, called by Vercel Cron with
  * `Authorization: Bearer $CRON_SECRET`. Resumes stalled index runs and
- * queues runs for tracked repositories that are behind.
+ * queues runs for tracked repositories that are behind; resumes stalled
+ * triage runs and starts an incremental issue sync per tracked repository.
  */
 export async function GET(request: Request) {
   // Always run at request time; never prerendered or cached.
@@ -32,8 +35,13 @@ export async function GET(request: Request) {
   const db = getDb();
   const result = await runIndexingCatchUp(db, (ids) => dispatchIndexRuns(db, ids));
   logger.info("indexing.catch_up", result);
+  const triage = await runTriageCatchUp(db, {
+    dispatchRuns: (ids) => dispatchTriageRuns(db, ids),
+    dispatchSync: (repositoryId) => dispatchIssueSync(db, repositoryId),
+  });
+  logger.info("triage.catch_up", triage);
   return Response.json(
-    { ok: true, ...result },
+    { ok: true, ...result, triage },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

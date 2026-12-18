@@ -1,0 +1,67 @@
+name: Duplicate detection eval
+
+# Runs the labelled duplicate-detection evaluation against real Gemini.
+# Start it from the Actions tab ("Run workflow"). Needs the repository
+# secret GEMINI_API_KEY. Uses about 110 Gemini requests per run (1 embedding
+# batch plus one classification and at most one duplicate judgement per
+# issue); cached answers are not reused across runs because the database
+# is fresh each time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      classify_model:
+        description: Classification model (blank for the default)
+        required: false
+      duplicate_model:
+        description: Duplicate judgement model (blank for the default)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: repolens
+          POSTGRES_PASSWORD: repolens
+          POSTGRES_DB: repolens_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U repolens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://repolens:repolens@localhost:5432/repolens_test
+      EVAL_PROVIDER: gemini
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_CLASSIFY_MODEL: ${{ inputs.classify_model }}
+      GEMINI_DUPLICATE_MODEL: ${{ inputs.duplicate_model }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Offline baseline
+        run: npm run eval:duplicates
+        env:
+          EVAL_PROVIDER: offline
+      - name: Gemini
+        run: npm run eval:duplicates
+      - name: Summary
+        if: always()
+        run: cat eval/reports/*.gemini.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-reports
+          path: eval/reports/

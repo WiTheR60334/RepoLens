@@ -359,11 +359,25 @@ describe("webhooks: push and issues", () => {
     });
   });
 
-  it("records issue events only for tracked repositories", async () => {
+  it("stores issues and queues triage only for tracked repositories", async () => {
     const issue = () =>
       webhookRequest("issues", {
         action: "opened",
-        issue: { id: 500, number: 5 },
+        issue: {
+          id: 500,
+          number: 5,
+          title: "Crash on start",
+          body: "The service crashes on start with a null pointer error.",
+          state: "open",
+          state_reason: null,
+          labels: [],
+          user: { login: "reporter" },
+          html_url: "https://github.com/octo-org/api/issues/5",
+          comments: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          closed_at: null,
+        },
         repository: fullRepo(1, "api"),
         installation: { id: 9001 },
       });
@@ -372,7 +386,7 @@ describe("webhooks: push and issues", () => {
       .update(repositories)
       .set({ selectedAt: new Date() })
       .where(eq(repositories.githubRepoId, 1));
-    expect((await receive(issue())).body.outcome).toBe("issues.opened.recorded");
+    expect((await receive(issue())).body.outcome).toBe("issues.opened.triage_queued");
   });
 
   it("untracks a repository whose events show it became private, and keeps no payload", async () => {
