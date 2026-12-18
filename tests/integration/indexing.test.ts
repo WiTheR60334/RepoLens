@@ -175,11 +175,13 @@ async function getRun(id: number) {
 }
 
 async function storedFiles() {
-  return db
+  const rows = await db
     .select()
     .from(repositoryFiles)
-    .where(eq(repositoryFiles.repositoryId, repositoryId))
-    .orderBy(asc(repositoryFiles.path));
+    .where(eq(repositoryFiles.repositoryId, repositoryId));
+  // Sort in code: the database's collation decides ORDER BY for text, and CI
+  // uses a locale collation where "README.md" sorts after "docs/".
+  return rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 async function getRepo() {
