@@ -4,22 +4,24 @@ RepoLens: _Investigate smarter. Resolve faster._ A repository intelligence and i
 
 The full architecture and roadmap were approved on 17 Dec 2026 ("RepoLens architecture and implementation plan"). This file tracks progress against it. Each stage ends with lint, format check, type check, unit tests, integration tests and a production build passing, and waits for approval before the next stage starts.
 
-The approved plan numbered repository bootstrap as Stage 0 and the database foundation as Stage 1. Both are delivered together here as **Stage 1: Project foundation**; later stage numbers are unchanged.
+The approved plan numbered repository bootstrap as Stage 0 and the database foundation as Stage 1. Both are delivered together here as **Stage 1: Project foundation**.
+
+On 18 Dec 2026 intelligent issue triage was requested as Stage 4, so it swapped places with code search (originally Stage 4, now Stage 6). The other stage numbers are unchanged.
 
 ## Status
 
-| Stage | Scope                                        | Status                                   |
-| ----- | -------------------------------------------- | ---------------------------------------- |
-| 1     | Project foundation                           | **Complete, merged 18 Dec 2026**         |
-| 2     | GitHub integration                           | **Complete, verified on production**     |
-| 3     | Repository indexing engine (durable)         | **Built, awaiting approval** (see below) |
-| 4     | Code search: chunking, embeddings, retrieval | Not started                              |
-| 5     | History and correlation                      | Not started                              |
-| 6     | Intelligent triage                           | Not started                              |
-| 7     | Investigation engine                         | Not started                              |
-| 8     | Human review and feedback                    | Not started                              |
-| 9     | Engineering insights                         | Not started                              |
-| 10    | Demo, evaluation and hardening               | Not started                              |
+| Stage | Scope                                        | Status                                 |
+| ----- | -------------------------------------------- | -------------------------------------- |
+| 1     | Project foundation                           | **Complete, merged 18 Dec 2026**       |
+| 2     | GitHub integration                           | **Complete, verified on production**   |
+| 3     | Repository indexing engine (durable)         | **Complete, live on production**       |
+| 4     | Intelligent issue triage                     | **Built, awaiting review** (see below) |
+| 5     | History and correlation                      | Not started                            |
+| 6     | Code search: chunking, embeddings, retrieval | Not started                            |
+| 7     | Investigation engine                         | Not started                            |
+| 8     | Human review and feedback                    | Not started                            |
+| 9     | Engineering insights                         | Not started                            |
+| 10    | Demo, evaluation and hardening               | Not started                            |
 
 Stage 3 was requested on 18 Dec 2026 as the repository indexing engine. It merges the approved plan's Stage 3 (durable workflow dispatch, used here by indexing) with the fetch, filter, diff and store half of its Stage 4. Chunking, embeddings (D5) and retrieval are now Stage 4; turning `issues` events into workflow runs moves with them, since triage needs search first.
 
@@ -184,6 +186,73 @@ Scope as requested on 18 Dec 2026: repository metadata and default branch, tree 
 - An admin view of individual runs and failed files: the data is stored (`index_runs`, failed `index_run_files` rows); a page for it can come with Stage 10 hardening.
 - Per-repository ignore files (for example a `.repolensignore`): not requested; the global settings cover it for now.
 
+## Stage 4: Intelligent issue triage
+
+Scope as requested on 18 Dec 2026: classify issues (bug, feature request, documentation, question, other); extract a summary, symptoms, relevant components, error messages and a suggested priority; embed issue text with Gemini and store vectors in pgvector; find duplicates by combining vector similarity, keyword search and metadata; have Gemini judge whether candidates are really related; return ranked results with explanations; let people confirm or reject suggestions; never close or merge issues automatically; track model and prompt versions; handle provider errors and quota limits; cache where it helps; include an insufficient-evidence state; and measure precision and recall on an evaluation dataset.
+
+### Completed
+
+- [x] Migration `0005_issue_triage` (additive only): `issues` (with a generated full-text `search_vector`), `issue_embeddings` (`vector(768)`), `issue_triage_runs`, `duplicate_suggestions`, `duplicate_reviews`, `ai_calls`, `ai_response_cache`, and five nullable issue-sync columns on `repositories`
+- [x] Gemini through `@google/genai`, behind a small provider interface so tests use scripted or offline providers. Defaults, each overridable by environment variable: `gemini-3.5-flash-lite` to classify and to judge duplicates (Gemini 3.8 Flash allows only about 20 requests a day on the free tier), `gemini-embedding-001` at 768 dimensions, L2-normalised (D5)
+- [x] One AI gateway for every model call. It records each call in `ai_calls` (purpose, model, prompt version, input hash, tokens, latency, outcome), caches answers by hash of model, prompt version and input, enforces a rolling daily request budget (`AI_DAILY_REQUEST_LIMIT`, default 500), validates structured output against a Zod schema with one repair attempt, and retries transient errors with backoff
+- [x] Provider errors are classified: rate limit (uses Gemini's `RetryInfo` delay), daily quota (waits until the quota resets at midnight Pacific time), capacity, timeout, network, safety block, invalid output, and permanent errors (bad key, unknown model, bad request). A wait longer than a few seconds pauses the durable workflow with `sleep()` and the run shows "waiting for quota" with the resume time; permanent errors fail the run with a code
+- [x] Classification with structured extraction. Error messages the model quotes are kept only if they appear in the issue text. Secrets that look like tokens are redacted before any text reaches the model, and issue text is fenced as untrusted input in every prompt
+- [x] Hybrid retrieval: pgvector cosine distance, Postgres full-text search (title weighted above body), and exact error-message matches, fused with reciprocal rank fusion plus small boosts for shared specific labels and components. The top 8 candidates go to the judge
+- [x] Gemini judgement for each candidate: `duplicate`, `related`, `not_related` or `insufficient_evidence`, with confidence, an explanation, shared signals and differences. The judge never sees the similarity scores. Code decides the final order and the overall finding: a low-confidence "duplicate" is shown as "related", candidates the model skipped are "insufficient evidence", and a vague issue is "insufficient evidence" rather than "no duplicates"
+- [x] **Insufficient-evidence state** at two levels: per suggestion, and for the whole issue when it does not say enough to compare
+- [x] Versions stored on every run: pipeline, classification model and prompt, duplicate model and prompt, embedding model, retrieval version. An unchanged issue under the same versions is not triaged again; a new prompt or model version makes it eligible for a re-run
+- [x] Caching: embeddings are reused while an issue's text is unchanged (re-embedding only changed issues), model answers are cached by input hash, and an unchanged issue is not re-triaged
+- [x] Triggers: an issue opened, edited (title or body changed) or reopened in a tracked repository, and "Triage now" / "Re-run" on the issue page. Tracking a repository imports its existing issues (up to `TRIAGE_MAX_ISSUES_PER_REPOSITORY`, default 500, newest first, pull requests skipped) so they can be found as duplicates; they are embedded but not classified or judged until someone asks, so the first import does not spend the daily budget. The daily cron resumes stalled triage runs and imports issues updated since the last sync
+- [x] Durable workflows `triageIssueWorkflow` and `syncRepositoryIssuesWorkflow`, using the Stage 3 pattern: the run row is the outbox, the workflow run ID is the lease, one active run per issue, and every step is idempotent
+- [x] Human review on `/repos/[id]/issues/[number]`: Confirm duplicate, Not a duplicate, or Undo for each suggestion, with an optional note. Decisions are stored per issue pair, survive re-runs, and are written to the audit log. **Nothing is changed on GitHub**: no labels, comments, closing or merging
+- [x] Issue list at `/repos/[id]/issues` with category, priority and duplicate finding, and an "Issues and triage" link on each tracked repository
+- [x] Evaluation dataset `eval/datasets/duplicates-v1.json`: 52 hand-written issues for a fictional project, with gold categories, 10 duplicate groups (16 duplicate pairs), 5 related-but-different pairs, 14 hard negatives (similar words, different problem) and 4 vague issues
+- [x] Evaluation harness (`npm run eval:duplicates`) that runs the real pipeline issue by issue in creation order, comparing each issue only with earlier ones, and reports pair precision, recall and F1, retrieval recall@k, MRR, hard-negative and related false positives, a similarity-only threshold baseline, insufficient-evidence precision and recall, and classification accuracy. A manual GitHub Actions workflow ("Duplicate detection eval") runs it against real Gemini
+
+### Verified
+
+| Check                       | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`              | Pass, 0 warnings                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm run format:check`      | Pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `npm run typecheck`         | Pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `npm test`                  | 353 unit tests pass, 101 new (response schema sent to Gemini, error classification, Gemini provider over HTTP, text normalisation and redaction, fusion and ranking, metrics, step driver, display)                                                                                                                                                                                                                                                                                                                                |
+| `npm run test:integration`  | 89 tests pass against local Postgres 16 + pgvector, 32 new for triage                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `npm run build`             | Pass; three workflows compile; both issue pages partially prerendered                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Full pipeline               | Webhook `issues.opened` → run queued → embed, classify, retrieve, judge → completed with versions recorded; AI calls logged in order                                                                                                                                                                                                                                                                                                                                                                                               |
+| Unchanged and cached        | Same issue again → `unchanged`, no run. Forced re-run → 0 provider calls, 2 cache hits. Editing one issue re-embeds only that issue                                                                                                                                                                                                                                                                                                                                                                                                |
+| Provider failures           | Rate limit → run waits with resume time, then completes. Daily quota → waits until reset. Budget exhausted → waits. Transient errors retried. Invalid JSON → one repair, then classification marked degraded. Judge blocked → candidates "insufficient evidence". Bad key → run fails with `auth`. No key → `not_configured`                                                                                                                                                                                                       |
+| Insufficient evidence       | Vague issue → overall `insufficient_evidence`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Reviews                     | Confirm, reject, undo; stored per pair and audited; users without access to the repository are refused                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Offline evaluation baseline | Hashing embedder and word-overlap judge (no Gemini): retrieval recall@8 **100%**, recall@3 93.8%, MRR 1.0. Strict duplicate precision 45.5%, recall 31.3%. Report in `eval/reports/lumen-duplicates-v1.offline.md`                                                                                                                                                                                                                                                                                                                 |
+| **Gemini evaluation**       | Real Gemini (Flash-Lite for both steps), 52 issues, GitHub Actions: duplicate verdicts **precision 100%, recall 62.5%, F1 76.9%** (10 of 16 pairs, 0 false duplicates). The 6 missed pairs were all suggested as "related", so with related included recall is 100% (precision 45.7%). 0 of 14 hard negatives and 0 of 5 related pairs called duplicates. Retrieval recall@8 100%, MRR 1.0. Vague issues flagged: precision and recall 100%. Classification accuracy 90.4%. Report in `eval/reports/lumen-duplicates-v1.gemini.md` |
+| Neon                        | Migration `0005` applied to production, development and this PR's preview branch in one transaction each and recorded in Drizzle's journal; production's new tables, columns and indexes match the local test database                                                                                                                                                                                                                                                                                                             |
+
+The offline numbers measure the retrieval stage and give a floor for the judge. They are not the Gemini results.
+
+### Not verified in this stage
+
+- **Gemini free-tier limits.** Measured once: Flash-Lite handled about 100 requests in 12 minutes with per-minute rate limits retried. The first run used `gemini-3.8-flash` for judging and ran out of its daily free quota (about 20 requests) after a few issues, so the judge now defaults to Flash-Lite. A repository with many new issues a day may need a paid tier.
+- **The issue pages in a browser.** They build and their data and actions are covered by integration tests, but I have not clicked through them on a deployment.
+- **A real issue webhook on production.** Triage has not yet run on a real GitHub issue.
+
+### Found by the first Gemini run, and fixed
+
+- Gemini rejected the judge's response schema with HTTP 400 "too many states for serving" (nested arrays with length, count and pattern limits). The schema sent to the model now leaves out those limits; Zod still validates the answer and clips long text and lists instead of rejecting it. Candidate IDs are checked in code.
+- `gemini-3.8-flash`'s free daily quota (about 20 requests) is too small for judging; the default is now `gemini-3.5-flash-lite` (about 500 a day). `GEMINI_DUPLICATE_MODEL` overrides it.
+
+### Done before merge, with your approval (18 Dec 2026)
+
+- Migration `0005_issue_triage` applied to Neon production, development and preview.
+- `GEMINI_API_KEY` set in Vercel and as a GitHub Actions secret.
+
+### Deferred, with reason
+
+- Posting results back to GitHub (labels, comments): not requested, and the request rules out closing or merging. Suggestions stay in RepoLens until a person acts.
+- Using confirmed and rejected reviews to tune retrieval or prompts: Stage 8 (human review and feedback). The decisions are stored for it.
+- An HNSW vector index: an exact scan is fast at a few thousand issues per repository; the 768-dimension column fits an HNSW index when it is needed.
+- Triage in demo mode: needs D4.
+
 ## Decisions
 
 ### Approved (18 Dec 2026)
@@ -193,6 +262,7 @@ Scope as requested on 18 Dec 2026: repository metadata and default branch, tree 
 | D1  | Private repositories in App mode | Public repositories only in v1. Keep the architecture extensible so private repositories can be supported later through the GitHub App. |
 | D2  | Sign-in library                  | Better Auth with GitHub sign-in.                                                                                                        |
 | D3  | GitHub token for demo mode       | The signed-in user's own GitHub OAuth access token for demo-mode API requests.                                                          |
+| D5  | Embedding model                  | gemini-embedding-001 at 768 dimensions, L2-normalised (approved 18 Dec 2026, Stage 4).                                                  |
 
 What these mean for the build:
 
@@ -202,16 +272,15 @@ What these mean for the build:
 
 ### Still open
 
-| #   | Decision                        | Recommended                                  | Needed by |
-| --- | ------------------------------- | -------------------------------------------- | --------- |
-| D4  | Who can trigger AI in demo mode | Signed-in users with daily budgets           | Stage 6   |
-| D5  | Embedding model                 | gemini-embedding-001 at 768 dims, normalized | Stage 4   |
+| #   | Decision                        | Recommended                        | Needed by                     |
+| --- | ------------------------------- | ---------------------------------- | ----------------------------- |
+| D4  | Who can trigger AI in demo mode | Signed-in users with daily budgets | Triage or search in demo mode |
 
 ### Implementation choices made in Stage 2
 
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 4 (after approval)
+## Next: Stage 5 (after Stage 4 is tested and reviewed)
 
-Code search on top of the index: split `repository_files` into chunks, embed them (decision D5), store vectors in pgvector, and keep them in step with each index run, re-embedding only chunks whose content hash changed.
+History and correlation, as in the approved plan. Stage 5 does not start until Stage 4 is reviewed and approved.

@@ -28,6 +28,8 @@ export type HandlerResult = {
   outcome: string;
   /** Index runs the handler queued; dispatched to workflows after commit. */
   indexRunIds?: number[];
+  /** Triage runs the handler queued; dispatched to workflows after commit. */
+  triageRunIds?: number[];
 };
 
 /**

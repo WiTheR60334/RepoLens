@@ -6,6 +6,7 @@ import type { Executor } from "@/server/db/client";
 import {
   ACTIVE_INDEX_RUN_STATUSES,
   indexRuns,
+  issues,
   repositories,
   repositoryFiles,
   type IndexRunRow,
@@ -93,7 +94,8 @@ export async function cancelActiveIndexRuns(
 }
 
 /**
- * Deletes everything indexed for these repositories and cancels their runs.
+ * Deletes everything indexed for these repositories (files and mirrored
+ * issues with their triage results) and cancels their runs.
  * Used when RepoLens loses access to a repository or it stops being public
  * (decision D1: no content from private repositories is kept).
  */
@@ -104,6 +106,8 @@ export async function purgeRepositoryIndex(
 ): Promise<void> {
   if (repositoryIds.length === 0) return;
   await cancelActiveIndexRuns(db, repositoryIds, reason);
+  // Issues, their vectors, triage results and reviews go too (cascade).
+  await db.delete(issues).where(inArray(issues.repositoryId, [...repositoryIds]));
   await db
     .delete(repositoryFiles)
     .where(inArray(repositoryFiles.repositoryId, [...repositoryIds]));

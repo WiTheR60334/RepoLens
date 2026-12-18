@@ -41,6 +41,16 @@ export default defineConfig({
           hookTimeout: 30_000,
         },
       },
+      {
+        ...shared,
+        test: {
+          // Evaluation runs (npm run eval:duplicates); not part of npm test.
+          name: "eval",
+          environment: "node",
+          include: ["eval/**/*.eval.ts"],
+          fileParallelism: false,
+        },
+      },
     ],
   },
 });

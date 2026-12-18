@@ -120,6 +120,16 @@ export const repositories = pgTable(
     sizeKb: integer("size_kb"),
     topics: jsonb("topics").$type<string[]>(),
     githubPushedAt: timestamp("github_pushed_at", { withTimezone: true }),
+    /**
+     * Issue sync (Stage 4). `issues_synced_at` is when the last complete sync
+     * started; the next sync asks GitHub only for issues updated since then.
+     * The workflow run ID is the lease of a sync in progress.
+     */
+    issuesSyncedAt: timestamp("issues_synced_at", { withTimezone: true }),
+    issuesSyncWorkflowRunId: text("issues_sync_workflow_run_id"),
+    issuesSyncStartedAt: timestamp("issues_sync_started_at", { withTimezone: true }),
+    issuesSyncHeartbeatAt: timestamp("issues_sync_heartbeat_at", { withTimezone: true }),
+    issuesSyncError: text("issues_sync_error"),
     selectedAt: timestamp("selected_at", { withTimezone: true }),
     selectedByUserId: text("selected_by_user_id").references(() => users.id, {
       onDelete: "set null",

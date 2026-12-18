@@ -36,6 +36,13 @@
       "when": 1797574648392,
       "tag": "0004_repository_indexing",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797578191050,
+      "tag": "0005_issue_triage",
+      "breakpoints": true
     }
   ]
 }

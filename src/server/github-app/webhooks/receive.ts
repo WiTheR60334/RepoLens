@@ -37,6 +37,8 @@ export type ReceiveWebhookDeps = {
    * the queued run is picked up again by the daily catch-up.
    */
   dispatchIndexRuns?: (indexRunIds: readonly number[]) => Promise<void>;
+  /** Starts workflows for triage runs a handler queued, after commit. */
+  dispatchTriageRuns?: (triageRunIds: readonly number[]) => Promise<void>;
 };
 
 const reply = (status: number, result: string, outcome?: string): WebhookResponse => ({
@@ -131,6 +133,11 @@ export async function receiveWebhook(
     if (result.indexRunIds?.length && deps.dispatchIndexRuns) {
       await deps.dispatchIndexRuns(result.indexRunIds).catch((error: unknown) => {
         log.error("github.webhook.dispatch_failed", { deliveryId, error });
+      });
+    }
+    if (result.triageRunIds?.length && deps.dispatchTriageRuns) {
+      await deps.dispatchTriageRuns(result.triageRunIds).catch((error: unknown) => {
+        log.error("github.webhook.triage_dispatch_failed", { deliveryId, error });
       });
     }
     return reply(200, result.status, result.outcome);

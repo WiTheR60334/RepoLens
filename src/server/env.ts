@@ -60,6 +60,13 @@ const nameList = commaList(
   "must be a comma-separated list of directory names",
 );
 
+const modelId = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9][a-z0-9.-]{1,80}$/, {
+    error: "must be a model ID such as gemini-embedding-001",
+  });
+
 const postgresUrl = z
   .url({
     protocol: /^postgres(ql)?$/,
@@ -182,6 +189,30 @@ export const serverEnvSchema = z
       .string()
       .min(16, { error: "must be at least 16 characters" })
       .optional(),
+
+    // Issue triage (Stage 4) with Google Gemini. Without GEMINI_API_KEY the
+    // rest of the app works and triage reports "not configured".
+    /** Gemini Developer API key (Google AI Studio). */
+    GEMINI_API_KEY: nonEmpty.optional(),
+    /** Model for classification and extraction. */
+    GEMINI_CLASSIFY_MODEL: modelId.optional(),
+    /** Model that judges whether retrieved candidates are real duplicates. */
+    GEMINI_DUPLICATE_MODEL: modelId.optional(),
+    /** Embedding model; vectors are stored at 768 dimensions (decision D5). */
+    GEMINI_EMBEDDING_MODEL: modelId.optional(),
+    /** Per-request timeout for Gemini calls, in milliseconds. */
+    GEMINI_TIMEOUT_MS: positiveInt(1_000, 300_000).optional(),
+    /**
+     * Most Gemini requests (generation and embedding batches) in any 24
+     * hours, across the app. Runs wait for the window to move on beyond it.
+     */
+    AI_DAILY_REQUEST_LIMIT: positiveInt(1, 1_000_000).optional(),
+    /** Triage new and reopened issues automatically when GitHub reports them. */
+    TRIAGE_AUTO: z.enum(["true", "false"]).optional(),
+    /** Most issues mirrored per repository (the most recently updated win). */
+    TRIAGE_MAX_ISSUES_PER_REPOSITORY: positiveInt(1, 50_000).optional(),
+    /** Retrieved candidates sent to the model for each triaged issue. */
+    TRIAGE_CANDIDATE_LIMIT: positiveInt(1, 20).optional(),
 
     /**
      * Decision D1: only public repositories in v1. Kept as a setting so private

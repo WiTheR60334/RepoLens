@@ -1,5 +1,6 @@
 import "server-only";
 
+import Link from "next/link";
 import { ExternalLinkIcon, LockIcon, PlusIcon } from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
@@ -126,6 +127,12 @@ function IndexStatusLine({
       {display.detail ? (
         <span className="text-muted-foreground">{display.detail}</span>
       ) : null}
+      <Link
+        href={`/repos/${repo.id}/issues`}
+        className={buttonVariants({ variant: "ghost", size: "xs" })}
+      >
+        Issues and triage
+      </Link>
       {!display.active && repo.installation.suspendedAt === null ? (
         <form action={requestRepositoryIndex}>
           <input type="hidden" name="repositoryId" value={repo.id} />
