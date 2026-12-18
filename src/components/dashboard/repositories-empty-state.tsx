@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FolderGit2Icon, GlobeIcon, GitPullRequestArrowIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,14 +14,16 @@ const MODES = [
   {
     title: "Public repository demo",
     description:
-      "Analyze any public repository without installing anything. Read-only: reports are never posted to GitHub.",
+      "Look at any public repository's metadata and open issues without installing anything. Read-only: nothing is stored or posted to GitHub.",
     icon: GlobeIcon,
+    href: "/demo",
   },
   {
     title: "GitHub App",
     description:
       "Install the app on repositories you choose. Webhooks keep issues and code in sync, and comments are posted only after you approve them.",
     icon: GitPullRequestArrowIcon,
+    href: "/repos",
   },
 ] as const;
 
@@ -41,7 +44,8 @@ export function RepositoriesEmptyState() {
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">No repositories connected</p>
             <p className="max-w-sm text-sm text-muted-foreground">
-              Connecting repositories arrives with GitHub sign-in in the next stage.
+              Sign in with GitHub and connect public repositories on the Repositories
+              page, or try any public repository in the demo.
             </p>
           </div>
         </div>
@@ -49,18 +53,22 @@ export function RepositoriesEmptyState() {
           {MODES.map((mode) => {
             const Icon = mode.icon;
             return (
-              <div key={mode.title} className="flex flex-col gap-2 rounded-xl border p-4">
+              <Link
+                key={mode.title}
+                href={mode.href}
+                className="flex flex-col gap-2 rounded-xl border p-4 transition-colors hover:bg-muted/60"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 text-sm font-medium">
                     <Icon className="size-4 text-muted-foreground" aria-hidden />
                     {mode.title}
                   </span>
                   <Badge variant="outline" className="font-normal">
-                    Not yet available
+                    Available
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">{mode.description}</p>
-              </div>
+              </Link>
             );
           })}
         </div>

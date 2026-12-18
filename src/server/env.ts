@@ -4,6 +4,35 @@ import { z } from "zod";
 
 import { logLevelSchema } from "@/server/shared/log-level";
 
+const httpUrl = z
+  .url({ protocol: /^https?$/, error: "must be an http:// or https:// URL" })
+  .trim()
+  .transform((value) => value.replace(/\/+$/, ""));
+
+const nonEmpty = z.string().trim().min(1);
+
+/**
+ * Variables that only make sense together. A group may be entirely unset
+ * (the feature is then reported as "not configured" instead of crashing the
+ * deployment), but a partly configured group fails validation at boot.
+ */
+export const ENV_GROUPS = {
+  "GitHub sign-in": [
+    "BETTER_AUTH_SECRET",
+    "BETTER_AUTH_URL",
+    "GITHUB_OAUTH_CLIENT_ID",
+    "GITHUB_OAUTH_CLIENT_SECRET",
+  ],
+  "GitHub App": [
+    "GITHUB_APP_ID",
+    "GITHUB_APP_SLUG",
+    "GITHUB_APP_CLIENT_ID",
+    "GITHUB_APP_CLIENT_SECRET",
+    "GITHUB_APP_PRIVATE_KEY",
+    "GITHUB_APP_WEBHOOK_SECRET",
+  ],
+} as const;
+
 const postgresUrl = z
   .url({
     protocol: /^postgres(ql)?$/,
@@ -17,16 +46,100 @@ const postgresUrl = z
  * `process.env` directly. Nothing in this schema may use the NEXT_PUBLIC_
  * prefix, because those values are inlined into client bundles.
  */
-export const serverEnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  /** Neon pooled connection string, used by the app at runtime. */
-  DATABASE_URL: postgresUrl,
-  /** Neon direct (unpooled) connection string, used by drizzle-kit migrations. */
-  DATABASE_URL_UNPOOLED: postgresUrl.optional(),
-  LOG_LEVEL: logLevelSchema.default("info"),
-  /** Set by Vercel on deployments; used to label health responses. */
-  VERCEL_GIT_COMMIT_SHA: z.string().trim().min(1).optional(),
-});
+export const serverEnvSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    /** Neon pooled connection string, used by the app at runtime. */
+    DATABASE_URL: postgresUrl,
+    /** Neon direct (unpooled) connection string, used by drizzle-kit migrations. */
+    DATABASE_URL_UNPOOLED: postgresUrl.optional(),
+    LOG_LEVEL: logLevelSchema.default("info"),
+    /** Set by Vercel on deployments; used to label health responses. */
+    VERCEL_GIT_COMMIT_SHA: z.string().trim().min(1).optional(),
+
+    // GitHub sign-in (Better Auth with a GitHub OAuth App, decision D2).
+    /** Signs sessions and encrypts stored OAuth tokens. At least 32 characters. */
+    BETTER_AUTH_SECRET: z
+      .string()
+      .min(32, { error: "must be at least 32 characters" })
+      .optional(),
+    /** Public origin of the app, e.g. https://repolens.example.com. */
+    BETTER_AUTH_URL: httpUrl.optional(),
+    /** OAuth App used only for sign-in; requests read:user and user:email. */
+    GITHUB_OAUTH_CLIENT_ID: nonEmpty.optional(),
+    GITHUB_OAUTH_CLIENT_SECRET: nonEmpty.optional(),
+
+    // GitHub App (installation-scoped repository access and webhooks).
+    GITHUB_APP_ID: z
+      .string()
+      .trim()
+      .regex(/^\d+$/, { error: "must be the numeric App ID" })
+      .optional(),
+    /** The App's URL name, as in https://github.com/apps/<slug>. */
+    GITHUB_APP_SLUG: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9][a-z0-9-]*$/, { error: "must be the App's URL slug" })
+      .optional(),
+    GITHUB_APP_CLIENT_ID: nonEmpty.optional(),
+    GITHUB_APP_CLIENT_SECRET: nonEmpty.optional(),
+    /**
+     * PEM private key. Literal "\\n" sequences are turned into newlines so the
+     * key can be pasted as one line.
+     */
+    GITHUB_APP_PRIVATE_KEY: z
+      .string()
+      .transform((value) => value.replace(/\\n/g, "\n").trim())
+      .pipe(
+        z
+          .string()
+          .regex(
+            /^-----BEGIN (RSA )?PRIVATE KEY-----[\s\S]+-----END (RSA )?PRIVATE KEY-----$/,
+            {
+              error: "must be a PEM private key",
+            },
+          ),
+      )
+      .optional(),
+    GITHUB_APP_WEBHOOK_SECRET: z
+      .string()
+      .min(20, { error: "must be at least 20 characters" })
+      .optional(),
+
+    /**
+     * Decision D1: only public repositories in v1. Kept as a setting so private
+     * App-mode repositories can be enabled later as a policy change; v1 refuses
+     * any value but true.
+     */
+    PUBLIC_REPOSITORIES_ONLY: z
+      .enum(["true"], {
+        error: "must be true; private repositories are not supported in v1",
+      })
+      .default("true")
+      .transform(() => true as const),
+  })
+  .superRefine((env, ctx) => {
+    for (const [group, names] of Object.entries(ENV_GROUPS)) {
+      const present = names.filter((name) => env[name] !== undefined);
+      if (present.length === 0 || present.length === names.length) continue;
+      for (const name of names) {
+        if (env[name] === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: `is required when any ${group} variable is set`,
+          });
+        }
+      }
+    }
+    if (env.GITHUB_APP_ID !== undefined && env.BETTER_AUTH_SECRET === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["BETTER_AUTH_SECRET"],
+        message: "GitHub App installs need GitHub sign-in to be configured",
+      });
+    }
+  });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 

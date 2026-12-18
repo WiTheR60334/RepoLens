@@ -10,7 +10,14 @@ import { PRODUCT } from "@/lib/product";
  * Dashboard frame: a fixed sidebar from the md breakpoint up, and a top bar
  * with a slide-out menu below it.
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  headerActions,
+}: {
+  children: ReactNode;
+  /** Rendered at the right of the top bar, e.g. the account menu. */
+  headerActions?: ReactNode;
+}) {
   return (
     <div className="flex min-h-svh w-full">
       <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col border-r bg-sidebar md:flex">
@@ -33,6 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Badge variant="secondary">Preview</Badge>
+            {headerActions}
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">

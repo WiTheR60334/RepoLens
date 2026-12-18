@@ -35,3 +35,42 @@ describe("server/client boundary", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("product mode separation", () => {
+  const importsOf = (dir: string) =>
+    listSourceFiles(join(root, dir)).map((file) => ({
+      file: relative(root, file),
+      imports: [...readFileSync(file, "utf8").matchAll(/from ["']([^"']+)["']/g)].map(
+        (match) => match[1] ?? "",
+      ),
+    }));
+
+  it("public demo mode does not use the GitHub App, the database or stored sessions", () => {
+    const forbidden = /^@\/server\/(github-app|db|auth)(\/|$)/;
+    const offenders = importsOf("src/server/public-demo").filter(({ imports }) =>
+      imports.some((path) => forbidden.test(path)),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("the GitHub App does not use public demo code", () => {
+    const offenders = importsOf("src/server/github-app").filter(({ imports }) =>
+      imports.some((path) => path.startsWith("@/server/public-demo")),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("shared GitHub API plumbing depends on neither mode", () => {
+    const offenders = importsOf("src/server/github-api").filter(({ imports }) =>
+      imports.some((path) => /^@\/server\/(github-app|public-demo|auth|db)/.test(path)),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("no code path mints a GitHub token with write permissions yet", () => {
+    const offenders = listSourceFiles(join(root, "src/server"))
+      .filter((file) => /:\s*"write"/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file));
+    expect(offenders).toEqual([]);
+  });
+});

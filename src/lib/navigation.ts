@@ -3,6 +3,7 @@ import {
   ChartColumnIcon,
   FlaskConicalIcon,
   FolderGit2Icon,
+  GlobeIcon,
   LayoutDashboardIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -30,12 +31,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     title: "Workspace",
     items: [
       { title: "Overview", href: "/dashboard", icon: LayoutDashboardIcon },
-      {
-        title: "Repositories",
-        href: "/repos",
-        icon: FolderGit2Icon,
-        plannedStage: 2,
-      },
+      { title: "Repositories", href: "/repos", icon: FolderGit2Icon },
+      { title: "Public demo", href: "/demo", icon: GlobeIcon },
       {
         title: "Insights",
         href: "/insights",
@@ -57,7 +54,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         title: "Settings",
         href: "/settings",
         icon: SettingsIcon,
-        plannedStage: 2,
+        plannedStage: 8,
       },
     ],
   },
