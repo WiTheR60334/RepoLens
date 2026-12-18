@@ -75,11 +75,26 @@ export const serverEnvSchema = z
       .trim()
       .regex(/^\d+$/, { error: "must be the numeric App ID" })
       .optional(),
-    /** The App's URL name, as in https://github.com/apps/<slug>. */
+    /**
+     * The App's URL name, as in https://github.com/apps/<slug>. The full public
+     * URL is accepted too, and case is ignored because GitHub slugs are
+     * lowercase. The display name ("My App") is still rejected.
+     */
     GITHUB_APP_SLUG: z
       .string()
       .trim()
-      .regex(/^[a-z0-9][a-z0-9-]*$/, { error: "must be the App's URL slug" })
+      .transform((value) =>
+        value
+          .replace(/^(https?:\/\/)?(www\.)?github\.com\/apps\//i, "")
+          .replace(/\/+$/, "")
+          .toLowerCase(),
+      )
+      .pipe(
+        z.string().regex(/^[a-z0-9][a-z0-9-]*$/, {
+          error:
+            "must be the App's URL slug, the last part of https://github.com/apps/<slug> (not its display name)",
+        }),
+      )
       .optional(),
     GITHUB_APP_CLIENT_ID: nonEmpty.optional(),
     GITHUB_APP_CLIENT_SECRET: nonEmpty.optional(),

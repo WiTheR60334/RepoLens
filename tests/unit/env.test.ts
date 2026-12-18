@@ -118,6 +118,36 @@ describe("GitHub variable groups", () => {
     GITHUB_APP_WEBHOOK_SECRET: "w".repeat(24),
   };
 
+  it.each([
+    ["repolens-dev", "repolens-dev"],
+    ["RepoLens-Dev", "repolens-dev"],
+    ["https://github.com/apps/repolens-dev", "repolens-dev"],
+    ["github.com/apps/repolens-dev/", "repolens-dev"],
+  ])("normalizes the App slug %s", (input, expected) => {
+    const env = parseServerEnv({
+      DATABASE_URL: validDatabaseUrl,
+      ...signIn,
+      ...app,
+      GITHUB_APP_SLUG: input,
+    });
+    expect(env.GITHUB_APP_SLUG).toBe(expected);
+  });
+
+  it.each([
+    "RepoLens Dev",
+    "https://github.com/settings/apps/repolens-dev",
+    "Iv23li-client!",
+  ])("rejects an App slug that is not a slug: %s", (input) => {
+    expect(() =>
+      parseServerEnv({
+        DATABASE_URL: validDatabaseUrl,
+        ...signIn,
+        ...app,
+        GITHUB_APP_SLUG: input,
+      }),
+    ).toThrow(/GITHUB_APP_SLUG: must be the App's URL slug/);
+  });
+
   it("leaves GitHub features unconfigured when no group variables are set", () => {
     const env = parseServerEnv({ DATABASE_URL: validDatabaseUrl });
     expect(env.BETTER_AUTH_SECRET).toBeUndefined();
