@@ -112,12 +112,14 @@ export async function reviewSuggestion(formData: FormData) {
   if (user === null || !input.success) redirect("/repos");
   let outcome: string;
   try {
-    outcome = await reviewDuplicateSuggestion(getDb(), {
+    const result = await reviewDuplicateSuggestion(getDb(), {
       userId: user.id,
       suggestionId: input.data.suggestionId,
       action: input.data.action,
       note: input.data.note ?? null,
     });
+    // "unchanged" already names a triage result; reviews get their own code.
+    outcome = result === "unchanged" ? "review_unchanged" : result;
   } catch (error) {
     logger.error("triage.review_failed", { userId: user.id, error });
     outcome = "failed";

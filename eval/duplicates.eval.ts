@@ -91,6 +91,10 @@ it(`evaluates duplicate detection with the ${providerName} provider`, async () =
       await new Promise((resolve) => setTimeout(resolve, Math.max(ms, 0) + 500));
       return true;
     },
+    // Gemini answers 503 when overloaded; the production workflow retries a
+    // failed step (5 times), so the evaluation does the same.
+    stepRetries: live ? 5 : 0,
+    stepRetryDelayMs: 20_000,
     onProgress: (done, total) => {
       if (done % 10 === 0 || done === total) console.log(`triaged ${done}/${total}`);
     },

@@ -62,7 +62,6 @@ import {
   DUPLICATE_PROMPT_VERSION,
 } from "@/server/triage/versions";
 
-import { createOfflineProvider } from "../helpers/offline-provider";
 import { createScriptedProvider } from "../helpers/scripted-provider";
 import { silentLogger, WEBHOOK_SECRET, webhookRequest } from "../helpers/webhook-request";
 
@@ -868,6 +867,37 @@ describe("human review", () => {
     ).toBe("cleared");
     expect(await db.select().from(duplicateReviews)).toHaveLength(0);
     expect(await db.select().from(auditLog)).toHaveLength(3);
+
+    // Undo of nothing, and a double-submitted confirmation, record nothing extra.
+    expect(
+      await reviewDuplicateSuggestion(db, {
+        userId: "maintainer",
+        suggestionId: top!.id,
+        action: "cleared",
+      }),
+    ).toBe("unchanged");
+    const twice = await Promise.all(
+      [1, 2].map(() =>
+        reviewDuplicateSuggestion(db, {
+          userId: "maintainer",
+          suggestionId: top!.id,
+          action: "confirmed",
+        }),
+      ),
+    );
+    expect(twice.sort()).toEqual(["confirmed", "unchanged"]);
+    const audits = await db.select().from(auditLog).orderBy(asc(auditLog.id));
+    expect(audits.map((a) => a.action)).toEqual([
+      "duplicate.confirmed",
+      "duplicate.rejected",
+      "duplicate.cleared",
+      "duplicate.confirmed",
+    ]);
+    expect(audits[2]!.metadata).toMatchObject({
+      issueNumber: duplicate.number,
+      candidateIssueNumber: original.number,
+      previousDecision: "rejected",
+    });
   });
 
   it("refuses reviews from people who do not manage the repository", async () => {
@@ -1008,7 +1038,14 @@ describe("duplicate-detection evaluation (offline baseline)", () => {
         ),
       ),
     );
-    const provider = createOfflineProvider();
+    // Offline answers, except two overloaded (503) answers at the start, which
+    // the harness retries at step level as the workflow would.
+    const flaky = createScriptedProvider();
+    flaky.generateScript.push(
+      { error: new AiProviderError("unavailable", "503", { status: 503 }) },
+      { error: new AiProviderError("unavailable", "503", { status: 503 }) },
+    );
+    const provider = flaky.provider;
     const report = await runDuplicateEvaluation({
       deps: {
         db,
@@ -1025,8 +1062,14 @@ describe("duplicate-detection evaluation (offline baseline)", () => {
       },
       dataset,
       providerLabel: "offline",
+      stepRetries: 2,
+      stepRetryDelayMs: 0,
     });
     expect(report.failures).toEqual([]);
+    expect(report.usage).toMatchObject({ stepRetries: 2, errors: 2 });
+    expect(report.judgedPairs).toBeGreaterThan(0);
+    const confusion = report.verdictConfusion.duplicate;
+    expect(Object.values(confusion).reduce((a, b) => a + b, 0)).toBe(16);
     expect(report.dataset).toMatchObject({ issues: 52, goldPairs: 16 });
     // Regression floors for the deterministic offline baseline. Retrieval
     // must surface the labelled duplicates for the judge to see them.
