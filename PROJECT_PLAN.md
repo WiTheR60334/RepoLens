@@ -344,11 +344,11 @@ Also fixed: `tests/unit/public-demo.test.ts` failed on `main` from 19 Dec becaus
 ### Not verified in this stage
 
 - **Real Gemini and real GitHub.** The pipeline ran against a scripted model and a fake GitHub history source. Report quality depends on the model; the validator guarantees that what is shown is traceable to evidence, not that the reasoning is right. The first real investigations should be checked on production.
-- **Neon.** Migration `0006` was applied to local Postgres only.
+- **Neon.** Migration `0006` was applied on 19 Dec to Neon production, development and this PR's preview branch, and checked on each (7 migrations recorded, the three tables, `ai_calls.investigation_id` and the widened purpose CHECK present).
 
 ### Needs your approval before merge
 
-- **Apply migration `0006_stage5_investigations` to Neon** (production and development). It adds three tables and a nullable column, and widens the `ai_calls` purpose CHECK, so the current production code keeps working with it applied.
+- ~~Apply migration `0006_stage5_investigations` to Neon~~ Done on 19 Dec (production, development and preview).
 - Optionally set `GEMINI_INVESTIGATION_MODEL` to a larger model if the key is on a paid tier.
 
 ### Known limitations
