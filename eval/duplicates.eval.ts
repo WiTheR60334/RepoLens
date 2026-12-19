@@ -8,6 +8,7 @@ import { afterAll, expect, it } from "vitest";
 import {
   DEFAULT_CLASSIFY_MODEL,
   DEFAULT_DUPLICATE_MODEL,
+  DEFAULT_INVESTIGATION_MODEL,
   DEFAULT_EMBEDDING_MODEL,
   type AiConfig,
 } from "@/server/ai/config";
@@ -63,6 +64,7 @@ it(`evaluates duplicate detection with the ${providerName} provider`, async () =
   const config: AiConfig = {
     apiKey: apiKey ?? null,
     ...models,
+    investigationModel: DEFAULT_INVESTIGATION_MODEL,
     timeoutMs: 60_000,
     dailyRequestLimit: Number(process.env.EVAL_REQUEST_LIMIT ?? 1_000),
     maxInlineWaitMs: live ? 30_000 : 0,

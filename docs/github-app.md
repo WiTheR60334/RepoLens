@@ -48,7 +48,7 @@ Repository permissions:
 | Metadata      | Read (required) | Identify repositories, visibility and default branch                                                                                                  |
 | Contents      | Read            | Read source files for indexing (Stage 3)                                                                                                              |
 | Issues        | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 8). Every token RepoLens mints today is narrowed to read-only. |
-| Pull requests | Read            | Kept by the project owner for later stages. RepoLens does not read pull requests yet, and the tokens it mints leave this permission out.              |
+| Pull requests | Read            | Investigations (Stage 5) read pull requests and their changed files. Only the investigation token includes it; other tokens leave it out.             |
 
 Everything else stays **No access**: no checks, actions, administration, or account permissions (not even email; sign-in uses the separate OAuth App).
 

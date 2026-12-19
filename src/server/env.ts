@@ -198,6 +198,8 @@ export const serverEnvSchema = z
     GEMINI_CLASSIFY_MODEL: modelId.optional(),
     /** Model that judges whether retrieved candidates are real duplicates. */
     GEMINI_DUPLICATE_MODEL: modelId.optional(),
+    /** Model that writes issue investigation reports (Stage 5). */
+    GEMINI_INVESTIGATION_MODEL: modelId.optional(),
     /** Embedding model; vectors are stored at 768 dimensions (decision D5). */
     GEMINI_EMBEDDING_MODEL: modelId.optional(),
     /** Per-request timeout for Gemini calls, in milliseconds. */
@@ -213,6 +215,8 @@ export const serverEnvSchema = z
     TRIAGE_MAX_ISSUES_PER_REPOSITORY: positiveInt(1, 50_000).optional(),
     /** Retrieved candidates sent to the model for each triaged issue. */
     TRIAGE_CANDIDATE_LIMIT: positiveInt(1, 20).optional(),
+    /** Most source-code excerpts sent to the model in one investigation. */
+    INVESTIGATION_MAX_CODE_EXCERPTS: positiveInt(1, 30).optional(),
 
     /**
      * Decision D1: only public repositories in v1. Kept as a setting so private

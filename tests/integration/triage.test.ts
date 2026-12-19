@@ -93,6 +93,7 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
     apiKey: "test",
     ...MODELS,
+    investigationModel: "test-investigation",
     timeoutMs: 1_000,
     dailyRequestLimit: 1_000,
     maxInlineWaitMs: 0,

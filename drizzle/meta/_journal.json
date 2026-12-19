@@ -43,6 +43,13 @@
       "when": 1797578191050,
       "tag": "0005_issue_triage",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797661128184,
+      "tag": "0006_stage5_investigations",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 
 import { getDb } from "@/server/db/client";
 import { getServerEnv } from "@/server/env";
+import { resumeStalledInvestigations } from "@/server/investigation/dispatch";
 import { runIndexingCatchUp } from "@/server/indexing/catch-up";
 import { dispatchIndexRuns } from "@/server/indexing/dispatch";
 import { logger } from "@/server/shared/logger";
@@ -20,7 +21,8 @@ function authorized(header: string | null, secret: string): boolean {
  * GET /api/cron/indexing: daily catch-up, called by Vercel Cron with
  * `Authorization: Bearer $CRON_SECRET`. Resumes stalled index runs and
  * queues runs for tracked repositories that are behind; resumes stalled
- * triage runs and starts an incremental issue sync per tracked repository.
+ * triage runs and starts an incremental issue sync per tracked repository;
+ * resumes stalled investigations.
  */
 export async function GET(request: Request) {
   // Always run at request time; never prerendered or cached.
@@ -40,8 +42,10 @@ export async function GET(request: Request) {
     dispatchSync: (repositoryId) => dispatchIssueSync(db, repositoryId),
   });
   logger.info("triage.catch_up", triage);
+  const investigations = await resumeStalledInvestigations(db);
+  logger.info("investigation.catch_up", { resumed: investigations });
   return Response.json(
-    { ok: true, ...result, triage },
+    { ok: true, ...result, triage, investigations: { resumed: investigations } },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
