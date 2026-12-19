@@ -8,20 +8,22 @@ The approved plan numbered repository bootstrap as Stage 0 and the database foun
 
 On 18 Dec 2026 intelligent issue triage was requested as Stage 4, so it swapped places with code search (originally Stage 4, now Stage 6). The other stage numbers are unchanged.
 
+On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls the investigation engine forward from Stage 7, together with the parts of history and correlation (old Stage 5) and code retrieval (Stage 6) that an investigation needs. Semantic code search with embeddings stays in Stage 6.
+
 ## Status
 
-| Stage | Scope                                        | Status                                 |
-| ----- | -------------------------------------------- | -------------------------------------- |
-| 1     | Project foundation                           | **Complete, merged 18 Dec 2026**       |
-| 2     | GitHub integration                           | **Complete, verified on production**   |
-| 3     | Repository indexing engine (durable)         | **Complete, live on production**       |
-| 4     | Intelligent issue triage                     | **Merged; validation fixes in review** |
-| 5     | History and correlation                      | Not started                            |
-| 6     | Code search: chunking, embeddings, retrieval | Not started                            |
-| 7     | Investigation engine                         | Not started                            |
-| 8     | Human review and feedback                    | Not started                            |
-| 9     | Engineering insights                         | Not started                            |
-| 10    | Demo, evaluation and hardening               | Not started                            |
+| Stage | Scope                                    | Status                               |
+| ----- | ---------------------------------------- | ------------------------------------ |
+| 1     | Project foundation                       | **Complete, merged 18 Dec 2026**     |
+| 2     | GitHub integration                       | **Complete, verified on production** |
+| 3     | Repository indexing engine (durable)     | **Complete, live on production**     |
+| 4     | Intelligent issue triage                 | **Complete, merged 18 Dec 2026**     |
+| 5     | AI investigation engine                  | **In review**                        |
+| 6     | Code search: semantic (embeddings)       | Not started                          |
+| 7     | History and correlation (beyond Stage 5) | Not started                          |
+| 8     | Human review and feedback                | Not started                          |
+| 9     | Engineering insights                     | Not started                          |
+| 10    | Demo, evaluation and hardening           | Not started                          |
 
 Stage 3 was requested on 18 Dec 2026 as the repository indexing engine. It merges the approved plan's Stage 3 (durable workflow dispatch, used here by indexing) with the fetch, filter, diff and store half of its Stage 4. Chunking, embeddings (D5) and retrieval are now Stage 4; turning `issues` events into workflow runs moves with them, since triage needs search first.
 
@@ -303,6 +305,64 @@ None known. The double-submit audit entry above is fixed in this change.
 - An HNSW vector index: an exact scan is fast at a few thousand issues per repository; the 768-dimension column fits an HNSW index when it is needed.
 - Triage in demo mode: needs D4.
 
+## Stage 5: AI investigation engine
+
+Scope as requested on 19 Dec 2026: investigate an issue using its description and comments, relevant source files, related and resolved historical issues, pull requests, commits and code changes, with a retrieval-augmented pipeline (understand the issue, identify components, retrieve related issues with vector and keyword search, retrieve source files, commits and pull requests, assemble evidence with stable IDs, send it to Gemini, generate a structured report, validate citations, save the investigation). The report has a problem summary, components, root-cause hypotheses, supporting evidence, files and line ranges, related incidents, related commits and PRs, next debugging steps, and confidence and limitations. Never invent paths, lines, commits or PRs; verify every citation server-side; separate hypotheses from facts; say when evidence is insufficient; treat repository content as untrusted and defend against prompt injection; keep investigation history and model versions; test evidence validation and incorrect citations; never modify code or create PRs.
+
+"When a user opens an issue" is read as: a person presses **Investigate** on the issue page. Investigations are not started automatically from webhooks, because each one costs a Gemini request and up to about 25 GitHub requests.
+
+### Completed
+
+- [x] Migration `0006_stage5_investigations` (additive, plus one widened CHECK): `code_chunks`, `investigations`, `investigation_evidence`; `ai_calls.investigation_id` and the `investigate` purpose
+- [x] Durable workflow `investigateIssueWorkflow` with four idempotent, lease-guarded steps (start, prepare, gather, analyze), the same pattern as triage. Gemini quota and GitHub rate limits pause the run with a durable sleep; the daily cron re-dispatches stalled investigations
+- [x] **1. Understand the issue** without a model call: triage summary, symptoms, components and error messages when available; file paths and line numbers from stack traces and GitHub links; identifiers; `#N` references; commit SHAs; keywords
+- [x] **2-4. Retrieval.** Related issues with the Stage 4 hybrid retrieval (pgvector cosine + Postgres full-text + exact error text) plus issues referenced by number; resolved issues are marked. Source code from `code_chunks` (line-range chunks of the index, about 60 lines at declaration or blank-line boundaries, rebuilt only when a file's blob SHA changes): paths and lines named in the issue, then keyword search over identifiers split into words with the `simple` text-search configuration, fused with RRF, at most two excerpts per file
+- [x] **5. Commits and pull requests**, read-only from GitHub: the issue's timeline (linked PRs, referencing and closing commits), the timelines of related resolved issues ("how was this fixed last time?"), the history of the most relevant files, and recent commits and PRs. Ranked in code with explainable signals (linked, closes `#N`, touched a relevant file, shared terms); only the best few are fetched in detail (changed files and short patches)
+- [x] **6. Evidence with stable IDs**: `ISSUE-12`, `COMMENT-987654`, `FILE-src/a.ts#L10-L58`, `COMMIT-1a2b3c4d5e6f`, `PR-45`. The same item gets the same ID in every investigation. Stored per investigation exactly as the model saw it (redacted, capped, code with line numbers), with how it was found
+- [x] **7-8. Gemini report** as structured JSON: problem summary, evidence sufficiency, components, facts, hypotheses (likelihood, supporting and contradicting evidence, how to verify), files and line ranges, related issues, related commits and PRs, next steps, confidence, limitations. `GEMINI_INVESTIGATION_MODEL` (default Flash-Lite for the free tier)
+- [x] **9. Server-side citation validation** (`validate.ts`, pure and unit-tested): unknown evidence IDs and IDs of the wrong kind are dropped; file paths must match a code excerpt and line ranges must lie inside the lines shown; commit SHAs and PR numbers come from the evidence, never from the model's text; free text is scanned for SHAs, `#N`/PR/issue numbers, file locations, evidence IDs and links that are not in the evidence, which are replaced with a visible "[unverified … removed]" marker; facts and components without a surviving citation are removed; hypotheses without one are kept but marked unsupported and low likelihood. Confidence is then capped by code: insufficient evidence → low, partial → at most medium, more than a quarter of citations removed → one level lower. Every removal is listed in the stored validation summary and shown on the page
+- [x] **Insufficient evidence**: with nothing but the issue itself (no code, related issues or history), no model is called and an "insufficient evidence" report with next steps is stored. The model can also answer `insufficient` or `partial`, and code caps sufficiency when no source code was retrieved
+- [x] **Prompt-injection defences**: instructions only in the system prompt; every piece of repository text in a block fenced by a random per-prompt boundary that content cannot close (markers inside content are defused); invisible and bidi-control characters removed and secrets redacted; text that reads like instructions to an AI is flagged per evidence item, marked in the prompt as data, listed in the report's limitations and shown on the page; the model has no tools, links in its answer that are not in the evidence are removed, and the UI renders text only
+- [x] **10. History and versions**: every investigation is kept (one active per issue). Each stores pipeline, model, prompt, embedding model, retrieval, chunker and validator versions, the code commit used, the evidence, the model's raw parsed answer (for audit) and the validated report. The issue page lists past investigations and can show any of them
+- [x] Read-only by construction: the GitHub history source only has GET methods; tokens are read-only (`metadata`, `contents`, `issues`, `pull_requests`), narrowed to one repository. Nothing writes to GitHub or the code
+- [x] UI on the issue page: Investigate / Investigate again, live status (including waits), the report with clickable evidence IDs, file links to the exact lines at the indexed commit, the citation check, every evidence item with "what the model saw", and history
+
+### Verified
+
+| Check                      | Result                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`             | Pass, 0 warnings                                                                                                                                                                                                                                                                                                                                                                       |
+| `npm run format:check`     | Pass                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm run typecheck`        | Pass                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm test`                 | 414 unit tests pass, 56 new: 23 for citation validation (unknown IDs, wrong kinds, invented paths, out-of-range and invalid lines, invented SHAs/PRs/issues/links in text, uncited facts, unsupported hypotheses, confidence caps), 13 for injection and fencing, 20 for retrieval, chunking, IDs and step order                                                                       |
+| `npm run test:integration` | 98 tests pass against local Postgres 16 + pgvector, 9 new: full pipeline with all five evidence kinds, history kept across runs with identical evidence IDs, no re-chunking of unchanged files, insufficient evidence without a model call, injection flagged, GitHub unavailable, GitHub rate limit and Gemini quota waits, unusable model answer, one active run per issue and lease |
+| `npm run build`            | Pass; four workflows compile                                                                                                                                                                                                                                                                                                                                                           |
+| Issue page                 | Rendered with a real database and the integration scenario: report, removed citations listed, evidence list (screenshot in the project files)                                                                                                                                                                                                                                          |
+
+Also fixed: `tests/unit/public-demo.test.ts` failed on `main` from 19 Dec because it used a fixed date that is now in the past (Octokit's throttling compares GitHub's reset time with the real clock). It now uses the current time.
+
+### Not verified in this stage
+
+- **Real Gemini and real GitHub.** The pipeline ran against a scripted model and a fake GitHub history source. Report quality depends on the model; the validator guarantees that what is shown is traceable to evidence, not that the reasoning is right. The first real investigations should be checked on production.
+- **Neon.** Migration `0006` was applied to local Postgres only.
+
+### Needs your approval before merge
+
+- **Apply migration `0006_stage5_investigations` to Neon** (production and development). It adds three tables and a nullable column, and widens the `ai_calls` purpose CHECK, so the current production code keeps working with it applied.
+- Optionally set `GEMINI_INVESTIGATION_MODEL` to a larger model if the key is on a paid tier.
+
+### Known limitations
+
+- Code retrieval is lexical (paths, identifiers, keywords). A symptom described only in prose, with no names, may miss the right file; semantic code search is Stage 6.
+- Each investigation reads GitHub live (about 10 to 25 requests). Commits and PRs are not mirrored in the database yet.
+- Comments of related issues are not read, only their text and state; timelines are read for up to three resolved related issues.
+- Free-text scanning can be over-cautious: a correct file name the model writes without a slash or line number is not checked, and a real reference phrased unusually may be marked unverified.
+
+### Deferred, with reason
+
+- Automatic investigation on `issues.opened`: costs quota per issue; easy to add behind a setting when wanted.
+- Feedback on reports (helpful / wrong): Stage 8.
+
 ## Decisions
 
 ### Approved (18 Dec 2026)
@@ -331,6 +391,6 @@ What these mean for the build:
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 5 (after Stage 4 is tested and reviewed)
+## Next: Stage 6 (after Stage 5 is tested and reviewed)
 
-History and correlation, as in the approved plan. Stage 5 does not start until Stage 4 is reviewed and approved.
+Semantic code search (chunk embeddings and retrieval), which also improves investigations. Stage 6 does not start until Stage 5 is reviewed and approved.

@@ -62,3 +62,12 @@ export const READ_ONLY_TOKEN_PERMISSIONS = {
   contents: "read",
   issues: "read",
 } as const;
+
+/**
+ * Investigations (Stage 5) also read pull requests and their changed files.
+ * Still read-only; the App registration already grants Pull requests: read.
+ */
+export const INVESTIGATION_TOKEN_PERMISSIONS = {
+  ...READ_ONLY_TOKEN_PERMISSIONS,
+  pull_requests: "read",
+} as const;

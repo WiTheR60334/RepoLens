@@ -114,7 +114,12 @@ export const issueEmbeddings = pgTable(
   ],
 );
 
-export const AI_CALL_PURPOSES = ["classify", "judge_duplicates", "embed"] as const;
+export const AI_CALL_PURPOSES = [
+  "classify",
+  "judge_duplicates",
+  "embed",
+  "investigate",
+] as const;
 export type AiCallPurpose = (typeof AI_CALL_PURPOSES)[number];
 export const AI_CALL_STATUSES = ["ok", "cached", "error"] as const;
 export type AiCallStatus = (typeof AI_CALL_STATUSES)[number];
@@ -146,14 +151,17 @@ export const aiCalls = pgTable(
       { onDelete: "set null" },
     ),
     triageRunId: bigint("triage_run_id", { mode: "number" }),
+    /** Set for calls made by an issue investigation (Stage 5). */
+    investigationId: bigint("investigation_id", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("ai_calls_created_idx").on(table.createdAt),
     index("ai_calls_run_idx").on(table.triageRunId),
+    index("ai_calls_investigation_idx").on(table.investigationId),
     check(
       "ai_calls_purpose_check",
-      sql`${table.purpose} in ('classify', 'judge_duplicates', 'embed')`,
+      sql`${table.purpose} in ('classify', 'judge_duplicates', 'embed', 'investigate')`,
     ),
     check("ai_calls_status_check", sql`${table.status} in ('ok', 'cached', 'error')`),
   ],

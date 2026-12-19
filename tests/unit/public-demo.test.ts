@@ -9,7 +9,10 @@ import {
 
 import { silentLogger } from "../helpers/webhook-request";
 
-const now = new Date("2026-12-18T10:00:00Z");
+// Relative to the real clock: Octokit's throttling plugin compares GitHub's
+// reset time with Date.now(), so a fixed date stops behaving like a rate
+// limit once it is in the past.
+const now = new Date(Math.floor(Date.now() / 1000) * 1000);
 const reset = Math.floor(now.getTime() / 1000) + 1800;
 
 function target(input = "https://github.com/octo/demo"): ParsedRepository {

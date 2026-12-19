@@ -9,12 +9,19 @@ export const DEFAULT_CLASSIFY_MODEL = "gemini-3.5-flash-lite";
  * Set GEMINI_DUPLICATE_MODEL on a paid tier to use a larger model.
  */
 export const DEFAULT_DUPLICATE_MODEL = "gemini-3.5-flash-lite";
+/**
+ * Flash-Lite again for the free tier. An investigation is one generation
+ * request with a large prompt, so a larger model (GEMINI_INVESTIGATION_MODEL)
+ * is affordable on a paid tier and gives better reports.
+ */
+export const DEFAULT_INVESTIGATION_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001";
 
 export type AiConfig = {
   apiKey: string | null;
   classifyModel: string;
   duplicateModel: string;
+  investigationModel: string;
   embeddingModel: string;
   timeoutMs: number;
   dailyRequestLimit: number;
@@ -29,6 +36,7 @@ export function buildAiConfig(env: ServerEnv): AiConfig {
     apiKey: env.GEMINI_API_KEY ?? null,
     classifyModel: env.GEMINI_CLASSIFY_MODEL ?? DEFAULT_CLASSIFY_MODEL,
     duplicateModel: env.GEMINI_DUPLICATE_MODEL ?? DEFAULT_DUPLICATE_MODEL,
+    investigationModel: env.GEMINI_INVESTIGATION_MODEL ?? DEFAULT_INVESTIGATION_MODEL,
     embeddingModel: env.GEMINI_EMBEDDING_MODEL ?? DEFAULT_EMBEDDING_MODEL,
     timeoutMs: env.GEMINI_TIMEOUT_MS ?? 30_000,
     dailyRequestLimit: env.AI_DAILY_REQUEST_LIMIT ?? 500,

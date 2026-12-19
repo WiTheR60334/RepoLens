@@ -3,6 +3,7 @@ import "server-only";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
+import { InvestigationPanel } from "@/components/investigation/investigation-panel";
 import { AutoRefresh } from "@/components/repos/auto-refresh";
 import { NoticeBanner } from "@/components/repos/notice-banner";
 import { NotAvailable } from "@/components/triage/issues-panel";
@@ -30,6 +31,7 @@ import { reviewSuggestion, triageIssue } from "@/server/actions/triage";
 import { getSignedInUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { findRepositoryForUser } from "@/server/github-app/installations";
+import { isInvestigationConfigured } from "@/server/investigation/runtime";
 import { getIssueTriage, type SuggestionView } from "@/server/triage/queries";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -233,6 +235,14 @@ export async function IssueDetailPanel({
           </a>
         </CardContent>
       </Card>
+
+      <InvestigationPanel
+        db={db}
+        repositoryId={repo.id}
+        issue={{ id: issue.id, number: issue.number }}
+        configured={isInvestigationConfigured()}
+        query={query}
+      />
 
       {shown ? (
         <Card>

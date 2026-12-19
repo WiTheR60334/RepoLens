@@ -29,6 +29,7 @@ import type { Logger } from "@/server/shared/logger";
 export type AiCallContext = {
   repositoryId?: number | null;
   triageRunId?: number | null;
+  investigationId?: number | null;
 };
 
 export type AiGatewayDeps = {
@@ -177,6 +178,7 @@ export function createAiGateway(deps: AiGatewayDeps) {
           latencyMs: Date.now() - started,
           repositoryId: meta.context?.repositoryId ?? null,
           triageRunId: meta.context?.triageRunId ?? null,
+          investigationId: meta.context?.investigationId ?? null,
         });
         return result;
       } catch (raw) {
@@ -193,6 +195,7 @@ export function createAiGateway(deps: AiGatewayDeps) {
           latencyMs: Date.now() - started,
           repositoryId: meta.context?.repositoryId ?? null,
           triageRunId: meta.context?.triageRunId ?? null,
+          investigationId: meta.context?.investigationId ?? null,
         });
         logger.warn("ai.call_failed", {
           purpose: meta.purpose,
@@ -260,6 +263,7 @@ export function createAiGateway(deps: AiGatewayDeps) {
           status: "cached",
           repositoryId: request.context?.repositoryId ?? null,
           triageRunId: request.context?.triageRunId ?? null,
+          investigationId: request.context?.investigationId ?? null,
         });
         return {
           data: parsed.data,

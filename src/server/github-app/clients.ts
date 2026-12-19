@@ -52,6 +52,8 @@ export function createAppClient(config: GitHubAppConfig): GitHubClient {
 export type InstallationTokenScope = {
   /** Limit the token to these repositories (GitHub repository IDs). */
   repositoryIds?: readonly number[];
+  /** Read-only permissions to request; defaults to READ_ONLY_TOKEN_PERMISSIONS. */
+  permissions?: Readonly<Record<string, "read">>;
 };
 
 /**
@@ -66,7 +68,7 @@ export async function createInstallationClient(
   const { token } = await getAppAuth(config)({
     type: "installation",
     installationId: githubInstallationId,
-    permissions: { ...READ_ONLY_TOKEN_PERMISSIONS },
+    permissions: { ...(scope.permissions ?? READ_ONLY_TOKEN_PERMISSIONS) },
     ...(scope.repositoryIds ? { repositoryIds: [...scope.repositoryIds] } : {}),
   });
   return createGitHubClient({ auth: token, baseUrl: config.apiBaseUrl });

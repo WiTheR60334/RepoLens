@@ -4,7 +4,7 @@
 
 Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
 
-Status: Stage 4 (intelligent issue triage) of 10, awaiting review. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+Status: Stage 5 (AI investigation engine) of 10, awaiting review. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 ## Requirements
 
@@ -61,5 +61,9 @@ Integration tests **drop and recreate** the `public` schema of `TEST_DATABASE_UR
 ### Issue triage
 
 Set `GEMINI_API_KEY` (a Google AI Studio key) to classify issues and suggest duplicates for tracked repositories. Without it, issues are still imported and the issue pages say triage is not configured. Models, the daily request budget and limits are optional variables in `.env.example`. Triage never changes anything on GitHub; people confirm or reject duplicate suggestions in RepoLens.
+
+### Issue investigations
+
+With `GEMINI_API_KEY` set, **Investigate** on an issue page gathers the issue and its comments, related and resolved issues, indexed source code, commits and pull requests, and asks Gemini for a structured report. Every citation (evidence IDs, file paths and line ranges, commits, pull requests, issue numbers, links) is checked against the retrieved evidence on the server, and anything that cannot be verified is removed and listed. Investigations only read: nothing is changed on GitHub or in the code. `GEMINI_INVESTIGATION_MODEL` and `INVESTIGATION_MAX_CODE_EXCERPTS` are optional. Source code is searchable after the repository has been indexed.
 
 `npm run eval:duplicates` measures duplicate detection on the labelled dataset in `eval/datasets/` (offline baseline by default; `EVAL_PROVIDER=gemini` with a key for real models). See [eval/README.md](eval/README.md).
