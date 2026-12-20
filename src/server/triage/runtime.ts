@@ -6,9 +6,11 @@ import { buildAiConfig } from "@/server/ai/config";
 import { createAiGateway } from "@/server/ai/gateway";
 import { createGeminiProvider } from "@/server/ai/gemini";
 import { getDb } from "@/server/db/client";
-import { githubInstallations } from "@/server/db/schema";
+import { githubInstallations, type RepositoryRow } from "@/server/db/schema";
 import { getServerEnv } from "@/server/env";
 import { getGitHubAppConfig } from "@/server/github-app/config";
+import { createInstallationRepositoryHistorySource } from "@/server/history/github-source";
+import { DEFAULT_HISTORY_LIMITS, type HistorySyncDeps } from "@/server/history/sync";
 import { logger } from "@/server/shared/logger";
 import { TriageFatalError, type TriageDeps } from "@/server/triage/engine";
 import { createInstallationIssueSource } from "@/server/triage/github-issues";
@@ -68,6 +70,25 @@ export function getTriageDeps(): TriageDeps {
   };
 }
 
+/** The installation that serves a repository, or a fatal error saying why not. */
+async function activeInstallation(repository: RepositoryRow) {
+  const config = getGitHubAppConfig();
+  if (config === null || repository.installationId === null) {
+    throw new TriageFatalError("not_configured", "The GitHub App is not configured");
+  }
+  const [installation] = await getDb()
+    .select()
+    .from(githubInstallations)
+    .where(eq(githubInstallations.id, repository.installationId));
+  if (!installation || installation.deletedAt !== null) {
+    throw new TriageFatalError("installation_missing", "The installation is gone");
+  }
+  if (installation.suspendedAt !== null) {
+    throw new TriageFatalError("installation_suspended", "The installation is suspended");
+  }
+  return { config, githubInstallationId: installation.githubInstallationId };
+}
+
 export function getIssueSyncDeps(): IssueSyncDeps {
   if (syncOverride !== null) return syncOverride;
   const env = getServerEnv();
@@ -76,28 +97,39 @@ export function getIssueSyncDeps(): IssueSyncDeps {
     maxIssues: env.TRIAGE_MAX_ISSUES_PER_REPOSITORY ?? DEFAULT_MAX_ISSUES_PER_REPOSITORY,
     logger,
     openSource: async (repository) => {
-      const config = getGitHubAppConfig();
-      if (config === null || repository.installationId === null) {
-        throw new TriageFatalError("not_configured", "The GitHub App is not configured");
-      }
-      const [installation] = await getDb()
-        .select()
-        .from(githubInstallations)
-        .where(eq(githubInstallations.id, repository.installationId));
-      if (!installation || installation.deletedAt !== null) {
-        throw new TriageFatalError("installation_missing", "The installation is gone");
-      }
-      if (installation.suspendedAt !== null) {
-        throw new TriageFatalError(
-          "installation_suspended",
-          "The installation is suspended",
-        );
-      }
+      const { config, githubInstallationId } = await activeInstallation(repository);
       return createInstallationIssueSource(
         config,
-        installation.githubInstallationId,
+        githubInstallationId,
         repository.githubRepoId,
       );
     },
+  };
+}
+
+let historyOverride: HistorySyncDeps | null = null;
+
+/** Tests only. */
+export function setHistorySyncDepsForTests(deps: HistorySyncDeps | null): void {
+  historyOverride = deps;
+}
+
+export function getHistorySyncDeps(): HistorySyncDeps {
+  if (historyOverride !== null) return historyOverride;
+  return {
+    db: getDb(),
+    limits: DEFAULT_HISTORY_LIMITS,
+    logger,
+    openHistorySource:
+      getGitHubAppConfig() === null
+        ? null
+        : async (repository) => {
+            const { config, githubInstallationId } = await activeInstallation(repository);
+            return createInstallationRepositoryHistorySource(
+              config,
+              githubInstallationId,
+              repository.githubRepoId,
+            );
+          },
   };
 }

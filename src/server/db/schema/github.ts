@@ -130,6 +130,14 @@ export const repositories = pgTable(
     issuesSyncStartedAt: timestamp("issues_sync_started_at", { withTimezone: true }),
     issuesSyncHeartbeatAt: timestamp("issues_sync_heartbeat_at", { withTimezone: true }),
     issuesSyncError: text("issues_sync_error"),
+    /**
+     * History sync: issue events (reopens, closing and referencing commits)
+     * and pull requests, read after the issues by the same sync and lease.
+     * When the last complete history sync started.
+     */
+    historySyncedAt: timestamp("history_synced_at", { withTimezone: true }),
+    /** Why the last history sync stopped early; issues were still synced. */
+    historySyncError: text("history_sync_error"),
     selectedAt: timestamp("selected_at", { withTimezone: true }),
     selectedByUserId: text("selected_by_user_id").references(() => users.id, {
       onDelete: "set null",

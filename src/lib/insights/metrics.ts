@@ -51,13 +51,53 @@ export type ReviewFact = {
   suggestionVerdict: SuggestionFact["verdict"] | null;
 };
 
-/** One `issues.reopened` webhook delivery that RepoLens processed. */
+/**
+ * One reopen: a GitHub "reopened" issue event read by the history sync
+ * (`source: "event"`), or an `issues.reopened` webhook delivery RepoLens
+ * processed (`source: "webhook"`, the default).
+ */
 export type ReopenFact = {
   repositoryId: number;
-  /** From the stored payload; null if the payload was not kept. */
+  /** From the event or the stored payload; null if the payload was not kept. */
   issueNumber: number | null;
+  /** When it happened (event) or was received (webhook). */
   receivedAt: Date;
+  source?: "event" | "webhook";
 };
+
+/** A webhook and the event it reported are this close in time at most. */
+export const REOPEN_MATCH_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Reopens counted once: GitHub's events are the record, and a webhook
+ * delivery counts only when no event for the same issue is within
+ * REOPEN_MATCH_WINDOW_MS of it (a reopen the history sync has not read yet).
+ * Each event absorbs at most one webhook.
+ */
+export function mergeReopens(reopens: readonly ReopenFact[]): ReopenFact[] {
+  const events = reopens.filter((fact) => fact.source === "event");
+  const used = new Set<ReopenFact>();
+  const kept: ReopenFact[] = [...events];
+  const webhooks = reopens
+    .filter((fact) => fact.source !== "event")
+    .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
+  for (const webhook of webhooks) {
+    const match =
+      webhook.issueNumber === null
+        ? undefined
+        : events.find(
+            (event) =>
+              !used.has(event) &&
+              event.repositoryId === webhook.repositoryId &&
+              event.issueNumber === webhook.issueNumber &&
+              Math.abs(event.receivedAt.getTime() - webhook.receivedAt.getTime()) <=
+                REOPEN_MATCH_WINDOW_MS,
+          );
+    if (match) used.add(match);
+    else kept.push(webhook);
+  }
+  return kept;
+}
 
 export type InvestigationFact = {
   id: number;
@@ -96,6 +136,10 @@ export type InsightsInput = {
   aiCalls: AiCallGroup[];
   /** Stage 7: people's accuracy reviews of classifications and investigations. */
   accuracyReviews?: AccuracyReviewFact[];
+  /** Repositories in scope whose history (issue events) has been read at least once. */
+  historyReadRepositories?: number;
+  /** Repositories in scope. */
+  repositoriesInScope?: number;
   /** Weeks shown in trend charts, ending with the week that contains `now`. */
   weeks?: number;
 };
@@ -446,8 +490,12 @@ export type WeeklyPoint = {
 
 export type ReopenTrend = {
   weeks: WeeklyPoint[];
-  /** All processed reopen deliveries in scope, any date. */
+  /** All reopens in scope, any date (events, plus webhooks not yet matched by one). */
   reopenEvents: number;
+  /** How many of them came from GitHub's issue events (the history sync). */
+  reopensFromEvents: number;
+  /** Repositories whose issue events have been read, of those in scope (computeInsights). */
+  historyRead?: { repositories: number; total: number };
   /** Distinct issues reopened at least once. */
   reopenedIssues: number;
   /** Issues that were ever closed: closed now, or reopened since. */
@@ -470,6 +518,7 @@ export function reopenTrend(
   now: Date,
   weeks: number = DEFAULT_TREND_WEEKS,
 ): ReopenTrend {
+  reopens = mergeReopens(reopens);
   const starts = weekStarts(now, weeks);
   const opened = bucketByWeek(
     issues.map((issue) => issue.createdAt),
@@ -522,6 +571,7 @@ export function reopenTrend(
       reopened: reopened[i]!,
     })),
     reopenEvents: reopens.length,
+    reopensFromEvents: reopens.filter((event) => event.source === "event").length,
     reopenedIssues: perIssue.size,
     everClosedIssues: everClosed.size,
     reopenRate: rate(perIssue.size, everClosed.size),
@@ -1175,7 +1225,13 @@ export function computeInsights(input: InsightsInput): InsightsSnapshot {
     categories: countByCategory(input.issues),
     clusters: clusterDuplicates(input.issues, input.suggestions, input.reviews),
     age: ageDistribution(input.issues, input.now),
-    reopens: reopenTrend(input.issues, input.reopens, input.now, weeks),
+    reopens: {
+      ...reopenTrend(input.issues, input.reopens, input.now, weeks),
+      historyRead: {
+        repositories: input.historyReadRepositories ?? 0,
+        total: input.repositoriesInScope ?? 0,
+      },
+    },
     codeAreas: codeAreaCounts(input.issues, input.investigations),
     components: componentCounts(input.issues),
     patterns: recurringPatterns(input.issues, input.investigations),

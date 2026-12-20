@@ -471,6 +471,20 @@ function AgeCard({ snapshot }: { snapshot: InsightsSnapshot }) {
   );
 }
 
+/** Where the reopen counts come from, in words. */
+function reopenSourceNote(reopens: InsightsSnapshot["reopens"]): string {
+  const base = "Per week (Monday, UTC) over the last 12 weeks.";
+  const read = reopens.historyRead;
+  if (!read || read.repositories === 0) {
+    return `${base} Reopens are counted from GitHub's issue webhooks since the repository was tracked; older reopens appear once the issue sync has read the repository's issue events.`;
+  }
+  const scope =
+    read.repositories === read.total
+      ? ""
+      : ` (read for ${read.repositories} of ${read.total} repositories so far)`;
+  return `${base} Reopens come from GitHub's issue events, including those before RepoLens tracked the repository${scope}, plus webhooks not yet matched by an event.`;
+}
+
 function ReopenCard({
   snapshot,
   names,
@@ -484,10 +498,7 @@ function ReopenCard({
   const labels = reopens.weeks.map((w) => formatWeek(w.weekStart));
   const quiet = reopens.weeks.every((w) => w.opened + w.closed + w.reopened === 0);
   return (
-    <Section
-      title="Opened, closed and reopened"
-      description="Per week (Monday, UTC) over the last 12 weeks. Reopens are counted from GitHub's issue webhooks since the repository was tracked."
-    >
+    <Section title="Opened, closed and reopened" description={reopenSourceNote(reopens)}>
       {quiet ? (
         <Empty>No issue was opened, closed or reopened in the last 12 weeks.</Empty>
       ) : (
