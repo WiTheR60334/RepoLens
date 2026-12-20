@@ -61,6 +61,18 @@ describe("createLogger", () => {
     });
   });
 
+  it("writes dates as ISO strings, not empty objects", () => {
+    const { logger, lines } = captureLogger();
+    logger.warn("demo.rate_limited", {
+      resetAt: new Date("2026-12-20T13:00:00.000Z"),
+      nested: { at: new Date("invalid") },
+    });
+    expect(lines[0]?.entry).toMatchObject({
+      resetAt: "2026-12-20T13:00:00.000Z",
+      nested: { at: "Invalid Date" },
+    });
+  });
+
   it("serializes errors as name and message only", () => {
     const { logger, lines } = captureLogger();
     logger.error("failed", { error: new TypeError("boom") });

@@ -42,3 +42,18 @@ jobs:
       - run: npm test
       - run: npm run test:integration
       - run: npm run build
+      # End-to-end smoke tests against the production build, with only a
+      # database configured: no GitHub App, sign-in or Gemini key. This is
+      # how the public demo must work.
+      - name: End-to-end smoke tests
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          npm run db:migrate
+          npm run start > /tmp/next.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:3000/api/health > /dev/null && break
+            sleep 1
+          done
+          npm run test:e2e || { cat /tmp/next.log; exit 1; }

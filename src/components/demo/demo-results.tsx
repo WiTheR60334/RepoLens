@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ExternalLinkIcon, GitForkIcon, StarIcon } from "lucide-react";
+import { headers } from "next/headers";
 
 import { NoticeBanner } from "@/components/repos/notice-banner";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/github-repository-url";
 import { getSignedInUser, getUserGitHubToken } from "@/server/auth/session";
 import type { RateLimitSnapshot } from "@/server/github-api/errors";
+import { clientIpFrom } from "@/server/shared/rate-limit";
 import {
   DEMO_ISSUE_LIMIT,
   getPublicRepository,
@@ -72,7 +74,10 @@ export async function DemoResults({ url }: { url: string }) {
 
   const user = await getSignedInUser();
   const userToken = user ? await getUserGitHubToken(user) : null;
-  const result = await getPublicRepository(parsed.value, { userToken });
+  const result = await getPublicRepository(parsed.value, {
+    userToken,
+    clientKey: clientIpFrom(await headers()),
+  });
 
   if (!result.ok) {
     const message =
@@ -86,7 +91,13 @@ export async function DemoResults({ url }: { url: string }) {
                   ? ` until ${timeFormat.format(new Date(result.retryAt))}`
                   : ""
               }. RepoLens does not retry or work around it.`
-            : "GitHub did not answer as expected. Try again shortly.";
+            : result.error === "too_many_requests"
+              ? `You have made many lookups without signing in. Try again after ${
+                  result.retryAt
+                    ? timeFormat.format(new Date(result.retryAt))
+                    : "a few minutes"
+                }, or sign in to use your own GitHub quota. This keeps the shared quota available for other visitors.`
+              : "GitHub did not answer as expected. Try again shortly.";
     return (
       <div className="flex flex-col gap-2">
         <NoticeBanner notice={{ tone: "negative", message }} />
