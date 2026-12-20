@@ -4,7 +4,9 @@ Status at the Stage 8 production-readiness review (20 Dec 2026). None of these b
 
 ## Security and access
 
-- **Installation access is checked once.** A person who links an installation is verified with GitHub at that moment (`/user/installations`). If they later lose access on GitHub (removed from the organization) but the App stays installed, they keep access to that installation's repositories in RepoLens, including approving comments. Repositories are public-only, so no private data is exposed. Remedy today: remove the App from the repository or uninstall it. A fix is a periodic re-verification with the user's token.
+- **Installation access is checked once for public repositories.** A person who links an installation is verified with GitHub at that moment (`/user/installations`). If they later lose access on GitHub (removed from the organization) but the App stays installed, they keep access to that installation's public repositories in RepoLens, including approving comments. Private repositories are not affected: each person's access to each one is re-checked with GitHub every 15 minutes while they use RepoLens and lapses after an hour without a fresh answer.
+- **Private repositories and Gemini.** Tracking a private repository stores its code and issues in Neon and sends issue text and code excerpts to Gemini. On Gemini's unpaid tier, Google may use prompts and responses to improve its products and human reviewers may read them; Google's terms say not to send confidential information to the unpaid tier. Use a key from a project with billing enabled before tracking private code, or set `PUBLIC_REPOSITORIES_ONLY=true`.
+- **Private access needs a recent visit.** If GitHub cannot be reached for an hour, private repositories disappear from RepoLens until it can. Background work (indexing, sync, triage) is not affected.
 - **No roles.** Anyone who manages a repository through a verified installation can approve a comment; there is no second approver.
 - **Demo limits are per instance.** The anonymous demo limit (8 lookups per visitor per 10 minutes) is kept in memory per function instance. Use the Vercel WAF rule in [deployment.md § 8](deployment.md#8-cron-firewall-rule-and-final-checks) for a limit across instances.
 - **The AI budget is app-wide.** `AI_DAILY_REQUEST_LIMIT` caps all Gemini calls together, so one active repository can use most of the day's budget. The check is a count before each call, so concurrent runs can exceed it by a few requests. Per-user budgets are decision D4 (still open).
@@ -21,7 +23,7 @@ Status at the Stage 8 production-readiness review (20 Dec 2026). None of these b
 
 ## Product scope (v1)
 
-- **Public repositories only (D1).** Private repositories are refused at connect time and before every index run; content from private repositories is never stored.
+- **Private repository access is read-level.** Anyone GitHub reports as able to read a private repository (read, triage, write, maintain or admin) can use it in RepoLens, including approving a comment the App then posts. There is no write-only gate yet.
 - **No AI in demo mode.** The public demo shows metadata and open issues only. Triage or investigations for visitors need decision D4.
 - **Duplicate recall.** About a third of true duplicates are labelled "related" rather than "duplicate" in the evaluation; they are still shown to reviewers.
 - **Older issues** imported by a full sync are embedded and searchable but not classified until someone presses **Triage now**.

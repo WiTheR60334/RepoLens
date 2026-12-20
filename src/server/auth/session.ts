@@ -2,10 +2,16 @@ import "server-only";
 
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
+import { cache } from "react";
 
 import { getAuth } from "@/server/auth/auth";
 import { getDb } from "@/server/db/client";
 import { accounts } from "@/server/db/schema";
+import { getGitHubAppConfig } from "@/server/github-app/config";
+import {
+  createRepositoryPermissionChecker,
+  refreshRepositoryAccess,
+} from "@/server/github-app/repository-access";
 import { logger } from "@/server/shared/logger";
 
 export type SignedInUser = {
@@ -37,6 +43,8 @@ export async function getSignedInUser(): Promise<SignedInUser | null> {
     return null;
   }
 
+  await refreshAccessOncePerRequest(session.user.id, githubUserId);
+
   return {
     id: session.user.id,
     name: session.user.name,
@@ -45,6 +53,30 @@ export async function getSignedInUser(): Promise<SignedInUser | null> {
     githubAccountRowId: account.id,
   };
 }
+
+/**
+ * Re-asks GitHub about the user's access to private repositories whose last
+ * answer is getting old, before anything reads them (repository-access.ts).
+ * Every page and action that shows repository data finds the user through
+ * getSignedInUser, so this is the one place it has to happen. React's cache
+ * runs it once per server request however often the user is looked up.
+ * Failures are logged and never block the request: an answer that cannot
+ * be renewed expires, and the private repository is hidden.
+ */
+const refreshAccessOncePerRequest = cache(
+  async (userId: string, githubUserId: number): Promise<void> => {
+    const config = getGitHubAppConfig();
+    if (config === null) return;
+    try {
+      await refreshRepositoryAccess(
+        { db: getDb(), checker: createRepositoryPermissionChecker(config) },
+        { id: userId, githubUserId },
+      );
+    } catch (error) {
+      logger.warn("github.repository_access.refresh_failed", { userId, error });
+    }
+  },
+);
 
 /**
  * The signed-in user's GitHub OAuth token (decision D3), decrypted by Better

@@ -16,6 +16,7 @@ import {
   upsertInstallation,
   upsertRepositories,
 } from "@/server/github-app/installations";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 import {
   installationEventSchema,
   installationRepositoriesEventSchema,
@@ -130,7 +131,8 @@ async function handleInstallationRepositories(
 /**
  * Updates a stored repository from an event's repository object. Returns the
  * row only if the repository is known and still reachable through this
- * installation. A repository that is no longer public loses its selection.
+ * installation. A repository whose visibility the policy no longer allows
+ * (D1) loses its selection.
  */
 async function refreshKnownRepository(
   tx: Executor,
@@ -140,7 +142,7 @@ async function refreshKnownRepository(
   const installation = await findInstallation(tx, githubInstallationId);
   if (installation === null || installation.deletedAt !== null) return null;
   const snapshot = repositorySnapshotFromGitHub(repo);
-  const isPublic = snapshot.visibility === "public";
+  const allowed = isVisibilityAllowed(snapshot.visibility);
   const [row] = await tx
     .update(repositories)
     .set({
@@ -153,7 +155,7 @@ async function refreshKnownRepository(
         ? { defaultBranch: snapshot.defaultBranch }
         : {}),
       ...(snapshot.archived !== undefined ? { archived: snapshot.archived } : {}),
-      ...(isPublic ? {} : { selectedAt: null, selectedByUserId: null }),
+      ...(allowed ? {} : { selectedAt: null, selectedByUserId: null }),
       updatedAt: new Date(),
     })
     .where(
@@ -164,8 +166,8 @@ async function refreshKnownRepository(
       ),
     )
     .returning();
-  // D1: nothing indexed from a repository that is no longer public is kept.
-  if (row && !isPublic) await purgeRepositoryIndex(tx, [row.id], "not_public");
+  // D1: nothing indexed from a repository the policy does not allow is kept.
+  if (row && !allowed) await purgeRepositoryIndex(tx, [row.id], "not_public");
   return row ?? null;
 }
 
@@ -177,7 +179,7 @@ async function handlePush(tx: Executor, raw: unknown): Promise<HandlerResult> {
     event.repository,
   );
   if (row === null) return skipped("push.repository_unknown");
-  if (row.visibility !== "public") return skipped("push.repository_not_public");
+  if (!isVisibilityAllowed(row.visibility)) return skipped("push.repository_not_public");
 
   const defaultBranch = event.repository.default_branch ?? row.defaultBranch;
   if (
@@ -231,7 +233,8 @@ function createIssuesHandler(options: HandlerOptions): WebhookHandler {
       event.repository,
     );
     if (row === null) return skipped("issues.repository_unknown");
-    if (row.visibility !== "public") return skipped("issues.repository_not_public");
+    if (!isVisibilityAllowed(row.visibility))
+      return skipped("issues.repository_not_public");
     if (row.selectedAt === null) return skipped("issues.repository_not_selected");
     if (event.action === "deleted") {
       await tx.delete(issues).where(eq(issues.githubIssueId, toGitHubId(event.issue.id)));

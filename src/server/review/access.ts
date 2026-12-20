@@ -8,16 +8,21 @@ import {
   findRepositoryForUser,
   type UserRepository,
 } from "@/server/github-app/installations";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 
 /**
  * Review actions are allowed on issues of repositories the person manages
- * (through an installation they verified), that are tracked and public
- * (D1). Anything else looks the same as an unknown issue.
+ * (through an installation they verified, and for a non-public repository
+ * with access GitHub confirmed recently), that are tracked and allowed by
+ * the repository policy (D1). Anything else looks the same as an unknown
+ * issue.
  */
 export type ReviewableIssue = { issue: IssueRow; repo: UserRepository };
 
 function reviewable(repo: UserRepository | null): repo is UserRepository {
-  return repo !== null && repo.selectedAt !== null && repo.visibility === "public";
+  return (
+    repo !== null && repo.selectedAt !== null && isVisibilityAllowed(repo.visibility)
+  );
 }
 
 export async function loadIssueForUser(

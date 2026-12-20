@@ -152,7 +152,7 @@ describe("GitHub variable groups", () => {
     const env = parseServerEnv({ DATABASE_URL: validDatabaseUrl });
     expect(env.BETTER_AUTH_SECRET).toBeUndefined();
     expect(env.GITHUB_APP_ID).toBeUndefined();
-    expect(env.PUBLIC_REPOSITORIES_ONLY).toBe(true);
+    expect(env.PUBLIC_REPOSITORIES_ONLY).toBe(false);
   });
 
   it("accepts complete groups, trims the URL and unescapes the private key", () => {
@@ -201,13 +201,20 @@ describe("GitHub variable groups", () => {
     }
   });
 
-  it("refuses to turn off the public-only policy in v1 (decision D1)", () => {
+  it("allows private repositories unless PUBLIC_REPOSITORIES_ONLY is true", () => {
+    const base = { DATABASE_URL: validDatabaseUrl };
+    expect(parseServerEnv(base).PUBLIC_REPOSITORIES_ONLY).toBe(false);
+    expect(
+      parseServerEnv({ ...base, PUBLIC_REPOSITORIES_ONLY: "false" })
+        .PUBLIC_REPOSITORIES_ONLY,
+    ).toBe(false);
+    expect(
+      parseServerEnv({ ...base, PUBLIC_REPOSITORIES_ONLY: "true" })
+        .PUBLIC_REPOSITORIES_ONLY,
+    ).toBe(true);
     expect(() =>
-      parseServerEnv({
-        DATABASE_URL: validDatabaseUrl,
-        PUBLIC_REPOSITORIES_ONLY: "false",
-      }),
-    ).toThrowError(/PUBLIC_REPOSITORIES_ONLY: must be true/);
+      parseServerEnv({ ...base, PUBLIC_REPOSITORIES_ONLY: "yes" }),
+    ).toThrowError(/PUBLIC_REPOSITORIES_ONLY: must be "true" or "false"/);
   });
 });
 

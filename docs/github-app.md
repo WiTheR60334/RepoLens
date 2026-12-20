@@ -106,6 +106,10 @@ GitHub documents that the setup URL's `installation_id` can be spoofed and that 
 
 Webhooks keep the stored list current afterwards: repositories added or removed on GitHub, suspension, and uninstall all arrive as `installation` or `installation_repositories` events.
 
+### Private repositories
+
+Linking an installation is not enough to see its private repositories. For each private or internal repository, RepoLens asks GitHub what the signed-in person's permission is (`GET /user/{account_id}` for their current login, then `GET /repos/{owner}/{repo}/collaborators/{username}/permission`), with an installation token limited to `metadata: read`. The answer is kept in `repository_user_access`, asked again after 15 minutes while the person uses RepoLens, and treated as no access once it is an hour old. A person removed from the organization or the repository on GitHub loses it in RepoLens at their next page load. No new App permission is needed; Metadata: read already covers this endpoint. Set `PUBLIC_REPOSITORIES_ONLY=true` to allow public repositories only.
+
 ## Local development
 
 GitHub must reach the webhook URL. For local work either point the development App's webhook at a tunnel to `localhost:3000`, or leave webhooks pointing elsewhere and replay deliveries from the App's "Advanced → Recent deliveries" page once a tunnel is up. Sign-in and the install callbacks work on `http://localhost:3000` without a tunnel, because the browser makes those requests.

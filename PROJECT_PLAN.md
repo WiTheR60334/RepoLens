@@ -607,9 +607,11 @@ Migration `0008_semantic_code_search_and_history` is additive: five new tables a
 | D3  | GitHub token for demo mode       | The signed-in user's own GitHub OAuth access token for demo-mode API requests.                                                          |
 | D5  | Embedding model                  | gemini-embedding-001 at 768 dimensions, L2-normalised (approved 18 Dec 2026, Stage 4).                                                  |
 
+D1 was revised on 20 Dec 2026: private and internal repositories can be tracked. See "Private repositories" below.
+
 What these mean for the build:
 
-- **D1:** visibility is checked at connect time and before every index run, behind the `PUBLIC_REPOSITORIES_ONLY` setting (default `true`). `repositories.visibility` and `repositories.mode` are stored, so allowing private App-mode repositories later is a policy change, not a schema change.
+- **D1:** visibility is checked at connect time and before every index run, behind the `PUBLIC_REPOSITORIES_ONLY` setting. Since 20 Dec 2026 it defaults to `false` (private repositories allowed); `true` restores public-only.
 - **D2:** Better Auth owns the `users`, `accounts` and `sessions` tables, which arrive in Stage 2 through Drizzle migrations.
 - **D3:** demo-mode GitHub calls use the signed-in user's token, read-only, so rate limits are per user (5,000 requests an hour) rather than shared per Vercel IP. Tokens are stored only by the auth library, encrypted at rest.
 
@@ -682,3 +684,12 @@ Requested on 20 Dec 2026: improve the visual quality of the dashboard towards a 
 - **Repositories** gains All / Tracked / Not tracked filters. **Issue triage** is a table with state tabs (filtered by the database query), search by title or number, and category and duplicate filters (`src/lib/issue-filters.ts`, applied to the 100 issues loaded); filters live in the URL and work without JavaScript.
 - **Issue page** has a clearer header and sticky section links. **Reviews** has summary counts. Loading skeletons follow each page's layout.
 - Tests: `tests/unit/navigation.test.ts` (breadcrumbs), `tests/unit/issue-filters.test.ts`, `tests/unit/format.test.ts`. Lint, format, typecheck, unit (556), integration (161), build and the 13 end-to-end smoke tests pass.
+
+## Private repositories (D1 revised, 20 Dec 2026)
+
+- [x] `PUBLIC_REPOSITORIES_ONLY` accepts `true` or `false`, default `false`; every visibility check goes through `repository-policy.ts` (selection, indexing, issue sync and catch-up, triage, investigations, webhooks, comment posting)
+- [x] Migration 0009: drops the `repositories_selected_public_only` CHECK and adds `repository_user_access`
+- [x] Per-person access to each non-public repository is confirmed with GitHub (`GET /repos/{owner}/{repo}/collaborators/{username}/permission`, installation token with `metadata: read`), re-asked every 15 minutes while the person uses RepoLens, and treated as no access after 1 hour without a fresh answer
+- [x] `/repos` explains what tracking a private repository does with its content, including Gemini's free-tier data terms
+- [x] Raw webhook payloads from private repositories are still not kept in the delivery inbox
+- [ ] Verify on production with a real private repository and a second GitHub account without access

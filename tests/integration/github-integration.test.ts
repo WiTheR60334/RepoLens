@@ -2,13 +2,23 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import * as schema from "@/server/db/schema";
 import {
   auditLog,
   githubInstallations,
   repositories,
+  repositoryUserAccess,
   userInstallations,
   users,
   webhookDeliveries,
@@ -19,10 +29,17 @@ import {
   type InstallationGateway,
 } from "@/server/github-app/connect-installation";
 import {
+  findRepositoryForUser,
   listRepositoriesForUser,
   type InstallationSnapshot,
   type RepositorySnapshot,
 } from "@/server/github-app/installations";
+import {
+  ACCESS_REFRESH_AFTER_MS,
+  ACCESS_VALID_FOR_MS,
+  refreshRepositoryAccess,
+  type RepositoryPermissionChecker,
+} from "@/server/github-app/repository-access";
 import {
   RepositorySelectionError,
   setRepositorySelection,
@@ -54,9 +71,30 @@ beforeEach(async () => {
   );
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 afterAll(async () => {
   await pool.end();
 });
+
+/** A checker that answers from a table of GitHub permissions by repository ID. */
+function fakeChecker(
+  permissions: Record<number, "admin" | "write" | "read" | "none">,
+  login: string | null = "octocat",
+) {
+  const checker = {
+    loginOf: vi.fn(async () => login),
+    permissionOf: vi.fn(
+      async (input: { githubRepoId: number }) =>
+        permissions[input.githubRepoId] ?? "none",
+    ),
+  } satisfies RepositoryPermissionChecker;
+  return checker;
+}
+
+const githubUserId = 500;
 
 function receive(
   request: ReturnType<typeof webhookRequest>,
@@ -389,7 +427,43 @@ describe("webhooks: push and issues", () => {
     expect((await receive(issue())).body.outcome).toBe("issues.opened.triage_queued");
   });
 
-  it("untracks a repository whose events show it became private, and keeps no payload", async () => {
+  it("keeps tracking a repository that became private, without keeping its payload", async () => {
+    await db
+      .update(repositories)
+      .set({ selectedAt: new Date() })
+      .where(eq(repositories.githubRepoId, 1));
+    const deliveryId = crypto.randomUUID();
+    const response = await receive(
+      webhookRequest(
+        "push",
+        {
+          ref: "refs/heads/main",
+          after: "e".repeat(40),
+          repository: fullRepo(1, "api", { private: true, visibility: "private" }),
+          installation: { id: 9001 },
+        },
+        { deliveryId },
+      ),
+    );
+    expect(response.body).toMatchObject({
+      result: "processed",
+      outcome: "push.index_queued",
+    });
+    const [api] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.githubRepoId, 1));
+    expect(api).toMatchObject({ visibility: "private" });
+    expect(api?.selectedAt).toBeInstanceOf(Date);
+    const [delivery] = await db
+      .select()
+      .from(webhookDeliveries)
+      .where(eq(webhookDeliveries.deliveryId, deliveryId));
+    expect(delivery?.payload).toBeNull();
+  });
+
+  it("with PUBLIC_REPOSITORIES_ONLY, untracks a repository whose events show it became private", async () => {
+    vi.stubEnv("PUBLIC_REPOSITORIES_ONLY", "true");
     await db
       .update(repositories)
       .set({ selectedAt: new Date() })
@@ -437,13 +511,20 @@ describe("webhooks: push and issues", () => {
 });
 
 describe("database rules", () => {
-  it("refuses to mark a private repository selected, whatever the code does (D1)", async () => {
+  it("stores access answers only with GitHub's permission levels", async () => {
     await receive(webhookRequest("installation", installationCreated));
+    const userId = await createUser();
+    const [secret] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.githubRepoId, 3));
     await expect(
-      db
-        .update(repositories)
-        .set({ selectedAt: new Date() })
-        .where(eq(repositories.githubRepoId, 3)),
+      db.insert(repositoryUserAccess).values({
+        userId,
+        repositoryId: secret!.id,
+        permission: "owner" as "admin",
+        checkedAt: new Date(),
+      }),
     ).rejects.toThrow();
   });
 });
@@ -509,7 +590,14 @@ describe("installation callback handling", () => {
     });
     expect(gateway.revokeUserToken).toHaveBeenCalledWith("ghu_token");
     expect(await db.select().from(userInstallations)).toHaveLength(1);
-    const listed = await listRepositoriesForUser(db, userId);
+    // The private repository appears once GitHub confirms this user can read it.
+    let listed = await listRepositoriesForUser(db, userId);
+    expect(listed.map((repo) => repo.fullName)).toEqual(["octo-org/api"]);
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "read" }) },
+      { id: userId, githubUserId },
+    );
+    listed = await listRepositoriesForUser(db, userId);
     expect(listed.map((repo) => repo.fullName)).toEqual([
       "octo-org/api",
       "octo-org/secret-sauce",
@@ -598,6 +686,10 @@ describe("repository selection", () => {
       githubInstallationId: 9001,
       code: "code",
     });
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "write" }) },
+      { id: userId, githubUserId },
+    );
     const repos = await listRepositoriesForUser(db, userId);
     const byName = (name: string) => repos.find((repo) => repo.name === name)!;
     return { userId, api: byName("api"), secret: byName("secret-sauce") };
@@ -640,7 +732,53 @@ describe("repository selection", () => {
     );
   });
 
-  it("refuses a private repository", async () => {
+  it("tracks a private repository the user can read on GitHub", async () => {
+    const { userId, secret } = await connected();
+    await setRepositorySelection({
+      db,
+      userId,
+      repositoryId: secret.id,
+      selected: true,
+      fetchRepository: liveFetcher(repoSnapshot(3, "secret-sauce", "private")),
+    });
+    const [row] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.id, secret.id));
+    expect(row).toMatchObject({ visibility: "private", selectedByUserId: userId });
+  });
+
+  it("refuses a private repository the user cannot read on GitHub", async () => {
+    const userId = await createUser();
+    await connectInstallation({
+      db,
+      gateway: fakeGateway(),
+      userId,
+      githubUserId,
+      githubInstallationId: 9001,
+      code: "code",
+    });
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "none" }) },
+      { id: userId, githubUserId },
+    );
+    const [secret] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.githubRepoId, 3));
+    await expect(
+      setRepositorySelection({
+        db,
+        userId,
+        repositoryId: secret!.id,
+        selected: true,
+        fetchRepository: liveFetcher(repoSnapshot(3, "secret-sauce", "private")),
+      }),
+    ).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  it("with PUBLIC_REPOSITORIES_ONLY, refuses a private repository", async () => {
+    vi.stubEnv("PUBLIC_REPOSITORIES_ONLY", "true");
     const { userId, secret } = await connected();
     await expect(
       setRepositorySelection({
@@ -653,7 +791,8 @@ describe("repository selection", () => {
     ).rejects.toMatchObject({ reason: "not_public" });
   });
 
-  it("refuses a repository that went private since it was stored", async () => {
+  it("with PUBLIC_REPOSITORIES_ONLY, refuses a repository that went private since it was stored", async () => {
+    vi.stubEnv("PUBLIC_REPOSITORIES_ONLY", "true");
     const { userId, api } = await connected();
     await expect(
       setRepositorySelection({
@@ -694,5 +833,130 @@ describe("repository selection", () => {
         fetchRepository: liveFetcher(repoSnapshot(1, "api")),
       }),
     ).rejects.toMatchObject({ reason: "installation_suspended" });
+  });
+});
+
+describe("private repository access", () => {
+  async function linkedUser(id = "user-1") {
+    const userId = await createUser(id);
+    await connectInstallation({
+      db,
+      gateway: fakeGateway(),
+      userId,
+      githubUserId,
+      githubInstallationId: 9001,
+      code: "code",
+    });
+    const [secret] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.githubRepoId, 3));
+    return { userId, secretId: secret!.id };
+  }
+
+  const visibleNames = async (userId: string, now?: Date) =>
+    (await listRepositoriesForUser(db, userId, undefined, now)).map((repo) => repo.name);
+
+  it("asks GitHub about non-public repositories only, with the user's current login", async () => {
+    const { userId } = await linkedUser();
+    const checker = fakeChecker({ 3: "read" });
+    const result = await refreshRepositoryAccess(
+      { db, checker },
+      { id: userId, githubUserId },
+    );
+    expect(result).toEqual({ checked: 1, failed: 0 });
+    expect(checker.loginOf).toHaveBeenCalledWith(9001, githubUserId);
+    expect(checker.permissionOf).toHaveBeenCalledTimes(1);
+    expect(checker.permissionOf).toHaveBeenCalledWith({
+      githubInstallationId: 9001,
+      githubRepoId: 3,
+      fullName: "octo-org/secret-sauce",
+      login: "octocat",
+    });
+  });
+
+  it("hides a private repository GitHub says the user cannot read", async () => {
+    const { userId, secretId } = await linkedUser();
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "none" }) },
+      { id: userId, githubUserId },
+    );
+    expect(await visibleNames(userId)).toEqual(["api"]);
+    expect(await findRepositoryForUser(db, userId, secretId)).toBeNull();
+  });
+
+  it("treats a GitHub account that no longer exists as no access", async () => {
+    const { userId } = await linkedUser();
+    const checker = fakeChecker({ 3: "admin" }, null);
+    await refreshRepositoryAccess({ db, checker }, { id: userId, githubUserId });
+    expect(checker.permissionOf).not.toHaveBeenCalled();
+    expect(await visibleNames(userId)).toEqual(["api"]);
+  });
+
+  it("does not ask again until the answer is old, then picks up a revocation", async () => {
+    const { userId, secretId } = await linkedUser();
+    const start = new Date();
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "read" }), now: () => start },
+      { id: userId, githubUserId },
+    );
+    const soon = new Date(start.getTime() + ACCESS_REFRESH_AFTER_MS / 2);
+    const quiet = fakeChecker({ 3: "none" });
+    await refreshRepositoryAccess(
+      { db, checker: quiet, now: () => soon },
+      { id: userId, githubUserId },
+    );
+    expect(quiet.permissionOf).not.toHaveBeenCalled();
+    expect(await visibleNames(userId, soon)).toContain("secret-sauce");
+
+    const later = new Date(start.getTime() + ACCESS_REFRESH_AFTER_MS + 1000);
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "none" }), now: () => later },
+      { id: userId, githubUserId },
+    );
+    expect(await visibleNames(userId, later)).toEqual(["api"]);
+    expect(await findRepositoryForUser(db, userId, secretId)).toBeNull();
+  });
+
+  it("hides the repository once an answer expires and GitHub cannot be asked", async () => {
+    const { userId } = await linkedUser();
+    const start = new Date(Date.now() - ACCESS_VALID_FOR_MS - 60_000);
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "read" }), now: () => start },
+      { id: userId, githubUserId },
+    );
+    const failing = {
+      loginOf: vi.fn(async () => "octocat"),
+      permissionOf: vi.fn(async () => {
+        throw new Error("GitHub is down");
+      }),
+    } satisfies RepositoryPermissionChecker;
+    const result = await refreshRepositoryAccess(
+      { db, checker: failing, log: silentLogger().logger },
+      { id: userId, githubUserId },
+    );
+    expect(result).toEqual({ checked: 0, failed: 1 });
+    expect(await visibleNames(userId)).toEqual(["api"]);
+  });
+
+  it("keeps one user's access answer from granting another user", async () => {
+    const { userId } = await linkedUser("user-1");
+    const other = await createUser("user-2");
+    await db.insert(userInstallations).select(
+      db
+        .select({
+          userId: sql<string>`${other}`.as("user_id"),
+          installationId: userInstallations.installationId,
+          verifiedAt: userInstallations.verifiedAt,
+        })
+        .from(userInstallations)
+        .where(eq(userInstallations.userId, userId)),
+    );
+    await refreshRepositoryAccess(
+      { db, checker: fakeChecker({ 3: "admin" }) },
+      { id: userId, githubUserId },
+    );
+    expect(await visibleNames(userId)).toContain("secret-sauce");
+    expect(await visibleNames(other)).toEqual(["api"]);
   });
 });

@@ -22,6 +22,7 @@ import {
   CODE_EMBEDDING_DIMENSIONS,
 } from "@/server/db/schema";
 import { GitHubRateLimitError } from "@/server/github-api/errors";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 import type { Logger } from "@/server/shared/logger";
 import {
   EMBED_BATCH_SIZE,
@@ -280,7 +281,7 @@ export async function startInvestigation(
     !repo ||
     repo.selectedAt === null ||
     repo.removedAt !== null ||
-    repo.visibility !== "public"
+    !isVisibilityAllowed(repo.visibility)
   ) {
     await deps.db
       .update(investigations)

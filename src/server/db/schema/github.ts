@@ -82,9 +82,9 @@ export const userInstallations = pgTable(
 
 /**
  * Repositories an installation can reach. `selectedAt` marks the ones a user
- * chose to track in RepoLens; only public repositories can be selected
- * (decision D1). Visibility is stored so private App-mode support later is a
- * policy change, not a schema change.
+ * chose to track in RepoLens. Which visibilities may be selected is a policy
+ * setting (decision D1, src/server/github-app/repository-policy.ts); who may
+ * see a non-public one is checked per person (`repository_user_access`).
  */
 export const repositories = pgTable(
   "repositories",
@@ -153,11 +153,37 @@ export const repositories = pgTable(
       "repositories_visibility_check",
       sql`${table.visibility} in ('public', 'private', 'internal')`,
     ),
-    // Decision D1 is also enforced by the database: a non-public repository
-    // can never be selected, whatever the application code does.
+  ],
+);
+
+export const REPOSITORY_PERMISSIONS = ["admin", "write", "read", "none"] as const;
+export type RepositoryPermission = (typeof REPOSITORY_PERMISSIONS)[number];
+
+/**
+ * What GitHub last said about one person's access to one non-public
+ * repository. Linking an installation is not enough to see a private
+ * repository: GitHub is asked again, with an installation token, at most
+ * every few minutes while the person uses RepoLens, and a row older than
+ * the validity window counts as no access. Public repositories need no row.
+ */
+export const repositoryUserAccess = pgTable(
+  "repository_user_access",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    repositoryId: bigint("repository_id", { mode: "number" })
+      .notNull()
+      .references(() => repositories.id, { onDelete: "cascade" }),
+    permission: text("permission").$type<RepositoryPermission>().notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.repositoryId] }),
+    index("repository_user_access_repository_idx").on(table.repositoryId),
     check(
-      "repositories_selected_public_only",
-      sql`${table.selectedAt} is null or ${table.visibility} = 'public'`,
+      "repository_user_access_permission_check",
+      sql`${table.permission} in ('admin', 'write', 'read', 'none')`,
     ),
   ],
 );

@@ -17,6 +17,7 @@ import {
   type ReanalysisRequestRow,
 } from "@/server/db/schema";
 import { listRepositoriesForUser } from "@/server/github-app/installations";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 
 /** Read models for the review panels and the review queue. */
 
@@ -195,7 +196,7 @@ const LIST_LIMIT = 20;
  */
 export async function getReviewQueue(db: Database, userId: string): Promise<ReviewQueue> {
   const repos = (await listRepositoriesForUser(db, userId)).filter(
-    (repo) => repo.selectedAt !== null && repo.visibility === "public",
+    (repo) => repo.selectedAt !== null && isVisibilityAllowed(repo.visibility),
   );
   const empty: ReviewQueue = {
     repositoryCount: repos.length,

@@ -9,6 +9,7 @@ import {
   indexRuns,
   repositories,
 } from "@/server/db/schema";
+import { allowedVisibilityCondition } from "@/server/github-app/repository-policy";
 import { requestIndexRun, staleCondition } from "@/server/indexing/runs";
 
 export type CatchUpResult = { resumed: number; queued: number };
@@ -54,7 +55,7 @@ export async function runIndexingCatchUp(
       and(
         isNotNull(repositories.selectedAt),
         isNull(repositories.removedAt),
-        eq(repositories.visibility, "public"),
+        allowedVisibilityCondition(),
         isNull(githubInstallations.deletedAt),
         isNull(githubInstallations.suspendedAt),
         or(

@@ -60,8 +60,8 @@ export function createRepositoryFetcher(config: GitHubAppConfig): FetchRepositor
 
 /**
  * Turns RepoLens tracking on or off for a repository the user manages.
- * Selecting re-reads visibility from GitHub first (decision D1), so a
- * repository made private since the last webhook is refused. Selecting
+ * Selecting re-reads visibility from GitHub first, so the repository policy
+ * (decision D1) is applied to its current visibility. Selecting
  * also queues an index run in the same transaction (returned so the caller
  * can dispatch it after commit); deselecting cancels any active run but
  * keeps the index, so tracking again later is incremental.

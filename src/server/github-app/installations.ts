@@ -12,6 +12,12 @@ import {
   type GitHubInstallationRow,
   type RepositoryRow,
 } from "@/server/db/schema";
+import { userCanSeeRepository } from "@/server/github-app/repository-access";
+import {
+  getRepositoryPolicy,
+  isVisibilityAllowed,
+  type RepositoryPolicy,
+} from "@/server/github-app/repository-policy";
 
 /*
  * Persistence for installations and the repositories they can reach. Every
@@ -147,16 +153,21 @@ export async function markInstallationDeleted(
 }
 
 /**
- * Inserts or refreshes repositories for an installation. A repository that
- * stops being public loses its selection in the same statement (D1).
+ * Inserts or refreshes repositories for an installation. A repository whose
+ * new visibility the policy does not allow (D1) loses its selection in the
+ * same statement.
  */
 export async function upsertRepositories(
   db: Executor,
   installationRowId: number,
   snapshots: readonly RepositorySnapshot[],
+  policy: RepositoryPolicy = getRepositoryPolicy(),
 ): Promise<RepositoryRow[]> {
   if (snapshots.length === 0) return [];
   const now = new Date();
+  const keepsSelection = policy.publicRepositoriesOnly
+    ? sql`excluded.visibility = 'public' and ${repositories.removedAt} is null`
+    : sql`${repositories.removedAt} is null`;
   const rows = await db
     .insert(repositories)
     .values(
@@ -186,17 +197,19 @@ export async function upsertRepositories(
         archived: snapshots.every((repo) => repo.archived !== undefined)
           ? sql`excluded.archived`
           : sql`${repositories.archived}`,
-        selectedAt: sql`case when excluded.visibility = 'public' and ${repositories.removedAt} is null then ${repositories.selectedAt} else null end`,
-        selectedByUserId: sql`case when excluded.visibility = 'public' and ${repositories.removedAt} is null then ${repositories.selectedByUserId} else null end`,
+        selectedAt: sql`case when ${keepsSelection} then ${repositories.selectedAt} else null end`,
+        selectedByUserId: sql`case when ${keepsSelection} then ${repositories.selectedByUserId} else null end`,
         removedAt: null,
         updatedAt: now,
       },
     })
     .returning();
-  // D1: nothing indexed from a repository that is no longer public is kept.
+  // D1: nothing indexed from a repository the policy does not allow is kept.
   await purgeRepositoryIndex(
     db,
-    rows.filter((row) => row.visibility !== "public").map((row) => row.id),
+    rows
+      .filter((row) => !isVisibilityAllowed(row.visibility, policy))
+      .map((row) => row.id),
     "not_public",
   );
   return rows;
@@ -280,11 +293,16 @@ export type UserRepository = RepositoryRow & {
   >;
 };
 
-/** Repositories the user can manage, through installations they verified. */
+/**
+ * Repositories the user can manage, through installations they verified.
+ * Non-public repositories are included only while GitHub's last answer about
+ * this user's access to them is recent and positive (repository-access.ts).
+ */
 export async function listRepositoriesForUser(
   db: Executor,
   userId: string,
   only?: { repositoryId: number },
+  now: Date = new Date(),
 ): Promise<UserRepository[]> {
   const rows = await db
     .select({ repository: repositories, installation: githubInstallations })
@@ -302,6 +320,7 @@ export async function listRepositoriesForUser(
         eq(userInstallations.userId, userId),
         isNull(githubInstallations.deletedAt),
         isNull(repositories.removedAt),
+        userCanSeeRepository(userId, now),
         ...(only ? [eq(repositories.id, only.repositoryId)] : []),
       ),
     )
