@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ExternalLinkIcon, GitForkIcon, StarIcon } from "lucide-react";
+import { ExternalLinkIcon, GitForkIcon, InboxIcon, StarIcon } from "lucide-react";
 import { headers } from "next/headers";
 
 import { NoticeBanner } from "@/components/repos/notice-banner";
@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   parseRepositoryUrl,
@@ -130,7 +131,7 @@ export async function DemoResults({ url }: { url: string }) {
           ) : null}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border text-sm sm:grid-cols-4 [&>div]:flex [&>div]:flex-col [&>div]:gap-0.5 [&>div]:bg-card [&>div]:px-3.5 [&>div]:py-2.5 [&_dd]:font-semibold [&_dd]:tabular-nums">
             <div>
               <dt className="text-xs text-muted-foreground">Stars</dt>
               <dd className="flex items-center gap-1">
@@ -176,13 +177,20 @@ export async function DemoResults({ url }: { url: string }) {
         </CardHeader>
         <CardContent>
           {issues.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {repository.hasIssues ? "No open issues in this page of results." : null}
-            </p>
+            repository.hasIssues ? (
+              <EmptyState
+                compact
+                icon={InboxIcon}
+                title="No open issues in this page of results"
+              />
+            ) : null
           ) : (
             <ul className="divide-y rounded-lg border">
               {issues.map((issue) => (
-                <li key={issue.number} className="flex flex-col gap-1 px-3 py-2.5">
+                <li
+                  key={issue.number}
+                  className="flex flex-col gap-1 px-3.5 py-2.5 transition-colors hover:bg-muted/40"
+                >
                   <a
                     href={issue.htmlUrl}
                     target="_blank"
@@ -223,9 +231,22 @@ export async function DemoResults({ url }: { url: string }) {
 
 export function DemoResultsSkeleton() {
   return (
-    <div className="flex flex-col gap-6">
-      <Skeleton className="h-40 w-full" />
-      <Skeleton className="h-72 w-full" />
+    <div
+      className="flex flex-col gap-6"
+      aria-busy="true"
+      aria-label="Looking up repository"
+    >
+      <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/8">
+        <Skeleton className="h-4 w-56" />
+        <Skeleton className="h-3 w-80 max-w-full" />
+        <Skeleton className="h-14 w-full rounded-lg" />
+      </div>
+      <div className="flex flex-col gap-2 rounded-xl p-4 ring-1 ring-foreground/8">
+        <Skeleton className="h-4 w-32" />
+        {Array.from({ length: 6 }, (_, i) => (
+          <Skeleton key={i} className="h-10 w-full" />
+        ))}
+      </div>
     </div>
   );
 }

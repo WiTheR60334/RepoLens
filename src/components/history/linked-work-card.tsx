@@ -37,7 +37,7 @@ export function LinkedWorkCard({
 }) {
   const summary = reopenSummary(history.events);
   return (
-    <Card id="linked-work" className="scroll-mt-20">
+    <Card id="linked-work" className="scroll-mt-28">
       <CardHeader>
         <CardTitle>Linked commits and pull requests</CardTitle>
         <CardDescription>

@@ -1,9 +1,10 @@
 import "server-only";
 
 import { connection } from "next/server";
-import { LogInIcon, LogOutIcon } from "lucide-react";
+import { LockKeyholeIcon, LogInIcon, LogOutIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { signInWithGitHub, signOut } from "@/server/actions/auth";
 import { getAuth } from "@/server/auth/auth";
@@ -28,12 +29,27 @@ export async function UserMenu() {
   }
 
   return (
-    <div className="flex items-center gap-2">
-      {user.image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- GitHub avatar, tiny and remote
-        <img src={user.image} alt="" className="size-6 rounded-full border" />
-      ) : null}
-      <span className="hidden max-w-40 truncate text-sm sm:inline">{user.name}</span>
+    <div className="flex items-center gap-1">
+      <span className="flex items-center gap-2 rounded-lg py-1 pr-2 pl-1">
+        {user.image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- GitHub avatar, tiny and remote
+          <img
+            src={user.image}
+            alt=""
+            className="size-6 rounded-full ring-1 ring-border"
+          />
+        ) : (
+          <span
+            aria-hidden
+            className="flex size-6 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground"
+          >
+            {user.name.trim().charAt(0).toUpperCase() || "?"}
+          </span>
+        )}
+        <span className="hidden max-w-40 truncate text-sm font-medium sm:inline">
+          {user.name}
+        </span>
+      </span>
       <form action={signOut}>
         <Button type="submit" size="icon-sm" variant="ghost" aria-label="Sign out">
           <LogOutIcon aria-hidden />
@@ -44,20 +60,24 @@ export async function UserMenu() {
 }
 
 export function UserMenuSkeleton() {
-  return <Skeleton className="h-7 w-28" />;
+  return <Skeleton className="h-7 w-28 rounded-lg" />;
 }
 
 /** Full-width sign-in prompt for pages that need an account. */
 export function SignInPrompt({ reason }: { reason: string }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <p className="max-w-md text-sm text-muted-foreground">{reason}</p>
-      <form action={signInWithGitHub}>
-        <Button type="submit">
-          <LogInIcon data-icon="inline-start" aria-hidden />
-          Sign in with GitHub
-        </Button>
-      </form>
-    </div>
+    <EmptyState
+      icon={LockKeyholeIcon}
+      title="Sign in to continue"
+      description={reason}
+      action={
+        <form action={signInWithGitHub}>
+          <Button type="submit">
+            <LogInIcon data-icon="inline-start" aria-hidden />
+            Sign in with GitHub
+          </Button>
+        </form>
+      }
+    />
   );
 }

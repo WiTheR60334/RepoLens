@@ -4,6 +4,7 @@ import { LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 
+import { NativeSelect } from "@/components/ui/input";
 import { insightsHref } from "@/lib/insights/scope";
 
 /**
@@ -25,7 +26,7 @@ export function RepositoryFilter({
       <label htmlFor="insights-repo" className="text-sm text-muted-foreground">
         Repository
       </label>
-      <select
+      <NativeSelect
         id="insights-repo"
         name="repo"
         value={String(selected)}
@@ -36,7 +37,7 @@ export function RepositoryFilter({
             router.push(insightsHref(value === "all" ? "all" : Number(value)));
           });
         }}
-        className="h-8 max-w-64 min-w-0 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+        className="max-w-72"
       >
         <option value="all">All tracked repositories</option>
         {repositories.map((repo) => (
@@ -44,7 +45,7 @@ export function RepositoryFilter({
             {repo.fullName}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <span className="inline-flex size-4 items-center" aria-live="polite">
         {pending ? (
           <>

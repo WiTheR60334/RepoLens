@@ -1,7 +1,17 @@
 import "server-only";
 
 import Link from "next/link";
-import { ChartColumnIcon, FolderGit2Icon } from "lucide-react";
+import {
+  ChartColumnIcon,
+  CircleCheckIcon,
+  CircleDotIcon,
+  CopyIcon,
+  FolderGit2Icon,
+  FolderXIcon,
+  RotateCcwIcon,
+  ScanSearchIcon,
+  SearchCodeIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
@@ -22,7 +32,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat, StatSkeleton } from "@/components/ui/stat";
 import {
   formatCompact,
   formatCount,
@@ -73,20 +85,8 @@ function Section({
 
 function Empty({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-24 items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-      <p className="max-w-sm">{children}</p>
-    </div>
-  );
-}
-
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-      <span className="truncate text-xs text-muted-foreground">{label}</span>
-      <span className="text-2xl font-semibold tracking-tight">{value}</span>
-      {hint ? (
-        <span className="truncate text-xs text-muted-foreground">{hint}</span>
-      ) : null}
+    <div className="flex min-h-24 items-center justify-center rounded-lg border border-dashed bg-muted/30 px-4 py-6 text-center text-sm text-muted-foreground">
+      <p className="max-w-sm text-pretty">{children}</p>
     </div>
   );
 }
@@ -95,7 +95,7 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-medium tabular-nums">{value}</dd>
+      <dd className="text-sm font-semibold tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -165,7 +165,7 @@ export function InsightsSkeleton() {
       <Skeleton className="h-8 w-72" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-20 rounded-xl" />
+          <StatSkeleton key={i} />
         ))}
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
@@ -183,58 +183,44 @@ export function InsightsSkeleton() {
 
 function NoRepositories() {
   return (
-    <Card>
-      <CardContent className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-        <span className="flex size-10 items-center justify-center rounded-full bg-muted">
-          <FolderGit2Icon className="size-5 text-muted-foreground" aria-hidden />
-        </span>
-        <p className="text-sm font-medium">No tracked repositories</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Insights are calculated from the issues, triage results, investigations and
-          reviews RepoLens stores for the repositories you track. Track a repository to
-          start collecting them.
-        </p>
+    <EmptyState
+      icon={FolderGit2Icon}
+      title="No tracked repositories"
+      description="Insights are calculated from the issues, triage results, investigations and reviews RepoLens stores for the repositories you track. Track a repository to start collecting them."
+      action={
         <Link href="/repos" className={buttonVariants({ size: "sm" })}>
           Go to Repositories
         </Link>
-      </CardContent>
-    </Card>
+      }
+    />
   );
 }
 
 function RepositoryUnavailable() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Repository not available</CardTitle>
-        <CardDescription>
-          It does not exist, you do not manage it, or it is not tracked. Choose another
-          repository above, or{" "}
-          <Link href="/insights" className="underline underline-offset-2">
-            show all tracked repositories
-          </Link>
-          .
-        </CardDescription>
-      </CardHeader>
-    </Card>
+    <EmptyState
+      icon={FolderXIcon}
+      title="Repository not available"
+      description="It does not exist, you do not manage it, or it is not tracked. Choose another repository above."
+      action={
+        <Link
+          href="/insights"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          Show all tracked repositories
+        </Link>
+      }
+    />
   );
 }
 
 function NoIssuesYet({ scopeLabel }: { scopeLabel: string }) {
   return (
-    <Card>
-      <CardContent className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-        <span className="flex size-10 items-center justify-center rounded-full bg-muted">
-          <ChartColumnIcon className="size-5 text-muted-foreground" aria-hidden />
-        </span>
-        <p className="text-sm font-medium">No issues stored for {scopeLabel} yet</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          The dashboard fills in as issues arrive by webhook or by a full sync on the
-          issue triage page. Nothing here is estimated: every chart is counted from stored
-          rows.
-        </p>
-      </CardContent>
-    </Card>
+    <EmptyState
+      icon={ChartColumnIcon}
+      title={`No issues stored for ${scopeLabel} yet`}
+      description="The dashboard fills in as issues arrive by webhook or by a full sync on the issue triage page. Nothing here is estimated: every chart is counted from stored rows."
+    />
   );
 }
 
@@ -320,16 +306,19 @@ function Dashboard({
       {/* 1-2: headline counts */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <Stat
+          icon={ScanSearchIcon}
           label="Total issues"
           value={formatCount(totals.total)}
           hint={`${formatCount(totals.triaged)} triaged`}
         />
         <Stat
+          icon={CircleDotIcon}
           label="Open"
           value={formatCount(totals.open)}
           hint={`${formatRate(totals.total ? totals.open / totals.total : null)} of all`}
         />
         <Stat
+          icon={CircleCheckIcon}
           label="Closed"
           value={formatCount(totals.closed)}
           hint={
@@ -339,16 +328,19 @@ function Dashboard({
           }
         />
         <Stat
+          icon={CopyIcon}
           label="Duplicate clusters"
           value={formatCount(potentialClusters)}
           hint={`${formatCount(issuesInClusters)} issues involved`}
         />
         <Stat
+          icon={RotateCcwIcon}
           label="Reopen rate"
           value={formatRate(reopens.reopenRate)}
           hint={`${formatCount(reopens.reopenEvents)} reopen events`}
         />
         <Stat
+          icon={SearchCodeIcon}
           label="Investigations"
           value={formatCount(investigations.total)}
           hint={`${formatCount(investigations.issuesInvestigated)} issues covered`}

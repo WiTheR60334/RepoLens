@@ -103,7 +103,7 @@ Workflows live in `src/workflows/`, so they share the `@/` alias. Later stages a
 Cache Components is on (the create-next-app default). Anything that reads the database must run at request time, so:
 
 - `GET /api/health` calls `connection()` before querying.
-- The dashboard's `SystemStatusCard` calls `connection()` and sits inside `<Suspense>`; the rest of the page is prerendered as a static shell (`◐ Partial Prerender` in the build output).
+- The Overview's `SystemStatus` pill and `OverviewPanel` call `connection()` and sit inside `<Suspense>`; the rest of the page is prerendered as a static shell (`◐ Partial Prerender` in the build output).
 
 ## Database
 

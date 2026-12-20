@@ -1,6 +1,12 @@
 import "server-only";
 
-import { ExternalLinkIcon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  CircleDotIcon,
+  CopyCheckIcon,
+  ExternalLinkIcon,
+  SparklesIcon,
+} from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
 import { LinkedWorkCard } from "@/components/history/linked-work-card";
@@ -14,6 +20,7 @@ import { PendingButton } from "@/components/review/pending-button";
 import { ReanalysisCard, ReviewActivityCard } from "@/components/review/review-panels";
 import { NotAvailable } from "@/components/triage/issues-panel";
 import { ToneBadge } from "@/components/triage/triage-badges";
+import { SectionNav } from "@/components/layout/section-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -23,6 +30,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   CATEGORY_LABELS,
   DUPLICATE_STATUS_DISPLAY,
@@ -56,7 +64,9 @@ function List({ title, items }: { title: string; items: readonly string[] | null
   if (!items || items.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {title}
+      </h3>
       <ul className="list-disc pl-5 text-sm">
         {items.map((item) => (
           <li key={item} className="break-words">
@@ -253,36 +263,75 @@ export async function IssueDetailPanel({
 
       <Card>
         <CardHeader>
-          <CardTitle className="break-words">
-            #{issue.number} {issue.title}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {issue.state === "open" ? (
+              <Badge variant="success" className="font-normal">
+                <CircleDotIcon aria-hidden />
+                Open
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="font-normal">
+                <CircleCheckIcon aria-hidden />
+                Closed
+              </Badge>
+            )}
+            <span>{repo.fullName}</span>
+            {issue.authorLogin ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>opened by {issue.authorLogin}</span>
+              </>
+            ) : null}
+            <span aria-hidden>·</span>
+            <time dateTime={issue.githubCreatedAt.toISOString()}>
+              {issue.githubCreatedAt.toISOString().slice(0, 10)}
+            </time>
+          </div>
+          <CardTitle className="text-lg break-words">
+            <span className="font-normal text-muted-foreground">#{issue.number}</span>{" "}
+            {issue.title}
           </CardTitle>
-          <CardDescription>
-            {repo.fullName} · {issue.state}
-            {issue.authorLogin ? ` · opened by ${issue.authorLogin}` : ""} ·{" "}
-            {issue.githubCreatedAt.toISOString().slice(0, 10)}
-          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
           <ToneBadge tone={state.tone}>{state.label}</ToneBadge>
-          <form action={triageIssue}>
-            <input type="hidden" name="repositoryId" value={repo.id} />
-            <input type="hidden" name="number" value={issue.number} />
-            {run ? <input type="hidden" name="force" value="true" /> : null}
-            <Button type="submit" size="sm" variant="outline" disabled={state.active}>
-              {run ? "Triage again" : "Triage"}
-            </Button>
-          </form>
-          <a
-            href={issue.htmlUrl}
-            target="_blank"
-            rel="noreferrer"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            Open on GitHub
-            <ExternalLinkIcon data-icon="inline-end" aria-hidden />
-          </a>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <a
+              href={issue.htmlUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Open on GitHub
+              <ExternalLinkIcon data-icon="inline-end" aria-hidden />
+            </a>
+            <form action={triageIssue}>
+              <input type="hidden" name="repositoryId" value={repo.id} />
+              <input type="hidden" name="number" value={issue.number} />
+              {run ? <input type="hidden" name="force" value="true" /> : null}
+              <Button type="submit" size="sm" variant="outline" disabled={state.active}>
+                <SparklesIcon data-icon="inline-start" aria-hidden />
+                {run ? "Triage again" : "Triage"}
+              </Button>
+            </form>
+          </div>
         </CardContent>
       </Card>
+
+      <SectionNav
+        sections={[
+          { id: "investigation", label: "Investigation" },
+          ...(shown
+            ? [
+                { id: "classification", label: "Classification" },
+                { id: "duplicates", label: "Duplicates" },
+              ]
+            : []),
+          { id: "linked-work", label: "Linked work" },
+          { id: "comments", label: "Comments" },
+          { id: "reanalysis", label: "Reanalysis" },
+          { id: "activity", label: "Activity" },
+        ]}
+      />
 
       <InvestigationPanel
         db={db}
@@ -299,7 +348,7 @@ export async function IssueDetailPanel({
       />
 
       {shown ? (
-        <Card id="classification" className="scroll-mt-20">
+        <Card id="classification" className="scroll-mt-28">
           <CardHeader>
             <CardTitle>Classification</CardTitle>
             <CardDescription>
@@ -349,7 +398,7 @@ export async function IssueDetailPanel({
       ) : null}
 
       {shown ? (
-        <Card id="duplicates" className="scroll-mt-20">
+        <Card id="duplicates" className="scroll-mt-28">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
               Possible duplicates
@@ -372,11 +421,15 @@ export async function IssueDetailPanel({
               </p>
             ) : null}
             {visible.length === 0 ? (
-              <p className="rounded-xl border border-dashed px-6 py-8 text-center text-sm text-muted-foreground">
-                {suggestions.length === 0
-                  ? "No candidate issues were found."
-                  : "No candidate was judged related."}
-              </p>
+              <EmptyState
+                compact
+                icon={CopyCheckIcon}
+                title={
+                  suggestions.length === 0
+                    ? "No candidate issues were found"
+                    : "No candidate was judged related"
+                }
+              />
             ) : (
               <ul className="divide-y rounded-lg border">
                 {visible.map((suggestion) => (

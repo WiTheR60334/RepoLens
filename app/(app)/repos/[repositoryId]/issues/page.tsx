@@ -16,10 +16,12 @@ export default function RepositoryIssuesPage({
 }: PageProps<"/repos/[repositoryId]/issues">) {
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <BackToRepositories />
-      </div>
       <PageHeader
+        eyebrow={
+          <div className="md:hidden">
+            <BackToRepositories />
+          </div>
+        }
         title="Issue triage"
         description="Classification, structured details and possible duplicates for a tracked repository's issues."
       />

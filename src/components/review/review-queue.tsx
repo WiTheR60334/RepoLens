@@ -2,6 +2,15 @@ import "server-only";
 
 import Link from "next/link";
 import { connection } from "next/server";
+import {
+  CircleCheckBigIcon,
+  ClipboardCheckIcon,
+  CopyIcon,
+  HistoryIcon,
+  MessageSquareTextIcon,
+  SearchCodeIcon,
+  TagsIcon,
+} from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
 import { ToneBadge } from "@/components/triage/triage-badges";
@@ -13,7 +22,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat, StatGrid, StatSkeleton } from "@/components/ui/stat";
 import {
   COMMENT_ERROR_LABELS,
   COMMENT_KIND_LABELS,
@@ -59,7 +70,13 @@ function Section({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {title}
-          <span className="text-sm font-normal text-muted-foreground tabular-nums">
+          <span
+            className={
+              total > 0
+                ? "rounded-md bg-primary/10 px-1.5 text-xs font-medium text-primary tabular-nums"
+                : "rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums"
+            }
+          >
             {total}
           </span>
         </CardTitle>
@@ -67,10 +84,10 @@ function Section({
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         {total === 0 ? (
-          <p className="text-sm text-muted-foreground">{empty}</p>
+          <EmptyState compact icon={CircleCheckBigIcon} title={empty} />
         ) : (
           <>
-            <ul className="flex flex-col divide-y rounded-lg border text-sm">
+            <ul className="flex flex-col divide-y rounded-lg border text-sm [&>li]:transition-colors [&>li:hover]:bg-muted/40">
               {children}
             </ul>
             {total > shown ? (
@@ -96,28 +113,56 @@ export async function ReviewQueuePanel() {
   const queue = await getReviewQueue(getDb(), user.id);
   if (queue.repositoryCount === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-        <p className="max-w-md text-sm text-muted-foreground">
-          Track a repository to review its triage results, investigations and proposed
-          comments.
-        </p>
-        <Link
-          href="/repos"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          Go to Repositories
-        </Link>
-      </div>
+      <EmptyState
+        icon={ClipboardCheckIcon}
+        title="Nothing to review yet"
+        description="Track a repository to review its triage results, investigations and proposed comments."
+        action={
+          <Link
+            href="/repos"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Go to Repositories
+          </Link>
+        }
+      />
     );
   }
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <StatGrid className="lg:col-span-2">
+        <Stat
+          icon={MessageSquareTextIcon}
+          label="Proposed comments"
+          value={queue.comments.length}
+          hint="Not posted until approved"
+          tone={queue.comments.length > 0 ? "warning" : undefined}
+        />
+        <Stat
+          icon={CopyIcon}
+          label="Duplicate suggestions"
+          value={queue.duplicatesTotal}
+          hint="Approve or reject each"
+        />
+        <Stat
+          icon={TagsIcon}
+          label="Classifications"
+          value={queue.classificationsTotal}
+          hint="Not yet reviewed for accuracy"
+        />
+        <Stat
+          icon={SearchCodeIcon}
+          label="Investigations"
+          value={queue.investigationsTotal}
+          hint="Reports not yet reviewed"
+        />
+      </StatGrid>
       <Section
         title="Proposed GitHub comments"
         description="Waiting for approval, or not posted yet. Nothing is posted until a person approves it."
         total={queue.comments.length}
         shown={queue.comments.length}
-        empty="No comments waiting."
+        empty="No comments waiting"
       >
         {queue.comments.map((item) => {
           const status = COMMENT_STATUS_DISPLAY[item.status] ?? {
@@ -149,7 +194,7 @@ export async function ReviewQueuePanel() {
         description="Likely duplicates and related issues from the latest triage that nobody has approved or rejected."
         total={queue.duplicatesTotal}
         shown={queue.duplicates.length}
-        empty="No duplicate suggestions waiting."
+        empty="No duplicate suggestions waiting"
       >
         {queue.duplicates.map((item) => {
           const verdict = VERDICT_DISPLAY[item.verdict];
@@ -172,7 +217,7 @@ export async function ReviewQueuePanel() {
         description="The latest classification of each issue that nobody has reviewed for accuracy yet."
         total={queue.classificationsTotal}
         shown={queue.classifications.length}
-        empty="Every classification has been reviewed."
+        empty="Every classification has been reviewed"
       >
         {queue.classifications.map((item) => (
           <li key={item.runId} className="flex flex-col gap-1 px-3 py-2">
@@ -190,7 +235,7 @@ export async function ReviewQueuePanel() {
         description="The latest investigation report of each issue that nobody has reviewed yet."
         total={queue.investigationsTotal}
         shown={queue.investigations.length}
-        empty="Every investigation has been reviewed."
+        empty="Every investigation has been reviewed"
       >
         {queue.investigations.map((item) => (
           <li key={item.investigationId} className="flex flex-col gap-1 px-3 py-2">
@@ -213,12 +258,16 @@ export async function ReviewQueuePanel() {
         </CardHeader>
         <CardContent>
           {queue.activity.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No review activity yet.</p>
+            <EmptyState compact icon={HistoryIcon} title="No review activity yet" />
           ) : (
-            <ol className="flex flex-col gap-1.5 text-sm">
+            <ol className="relative flex flex-col gap-3 border-l pl-4 text-sm">
               {queue.activity.map((item) => (
-                <li key={item.id} className="flex flex-wrap gap-x-2">
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                <li key={item.id} className="relative flex flex-wrap gap-x-2">
+                  <span
+                    aria-hidden
+                    className="absolute top-1.5 -left-[1.3125rem] size-2 rounded-full border-2 border-card bg-muted-foreground/60"
+                  />
+                  <span className="w-full text-xs text-muted-foreground tabular-nums sm:w-auto">
                     {formatTimestamp(item.createdAt)}
                   </span>
                   <span>
@@ -248,7 +297,16 @@ export async function ReviewQueuePanel() {
 
 export function ReviewQueueSkeleton() {
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div
+      className="grid gap-6 lg:grid-cols-2"
+      aria-busy="true"
+      aria-label="Loading reviews"
+    >
+      <StatGrid className="lg:col-span-2">
+        {Array.from({ length: 4 }, (_, i) => (
+          <StatSkeleton key={i} />
+        ))}
+      </StatGrid>
       {Array.from({ length: 4 }, (_, i) => (
         <Skeleton key={i} className="h-48 w-full rounded-xl" />
       ))}

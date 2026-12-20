@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export default function LandingPage() {
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="border-b">
+      <header className="border-b bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 md:px-8">
           <Brand href="/" />
           <Link href="/dashboard" className={buttonVariants({ variant: "outline" })}>
@@ -20,7 +20,7 @@ export default function LandingPage() {
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-16 px-4 py-16 md:px-8 md:py-24">
         <section className="flex max-w-3xl flex-col gap-6">
-          <p className="text-sm font-medium text-muted-foreground">
+          <p className="w-fit rounded-full border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs">
             {PRODUCT.description}
           </p>
           <h1 className="font-heading text-4xl font-semibold tracking-tight text-balance md:text-5xl">
@@ -45,18 +45,18 @@ export default function LandingPage() {
         <section aria-labelledby="capabilities" className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
             <h2 id="capabilities" className="font-heading text-xl font-semibold">
-              Planned capabilities
+              Capabilities
             </h2>
             <p className="text-sm text-muted-foreground">
-              {PRODUCT.name} is in early development. Each capability ships in a later
-              stage of the roadmap.
+              Everything {PRODUCT.name} suggests is reviewed by a person before it reaches
+              GitHub.
             </p>
           </div>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {CAPABILITIES.map((capability) => (
               <li
                 key={capability.title}
-                className="flex flex-col gap-2 rounded-xl border p-5"
+                className="flex flex-col gap-2 rounded-xl bg-card p-5 shadow-xs ring-1 ring-foreground/8 dark:shadow-none dark:ring-foreground/10"
               >
                 <h3 className="text-sm font-medium">{capability.title}</h3>
                 <p className="text-sm text-muted-foreground">{capability.description}</p>

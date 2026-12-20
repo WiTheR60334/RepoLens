@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, SearchCodeIcon, ShieldAlertIcon } from "lucide-react";
 
 import { AutoRefresh } from "@/components/repos/auto-refresh";
 import { NoticeBanner } from "@/components/repos/notice-banner";
@@ -57,7 +57,9 @@ function Cites({ ids }: { ids: readonly string[] }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {title}
+      </h3>
       {children}
     </div>
   );
@@ -164,7 +166,7 @@ export async function InvestigationPanel({
     <>
       {notice ? <NoticeBanner notice={notice} /> : null}
       {state.active ? <AutoRefresh /> : null}
-      <Card>
+      <Card id="investigation" className="scroll-mt-28">
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
             Investigation
@@ -190,9 +192,10 @@ export async function InvestigationPanel({
             <Button
               type="submit"
               size="sm"
-              variant="outline"
+              variant={view.latest ? "outline" : "default"}
               disabled={state.active || !configured}
             >
+              <SearchCodeIcon data-icon="inline-start" aria-hidden />
               {view.latest ? "Investigate again" : "Investigate"}
             </Button>
             {!configured ? (
@@ -214,7 +217,7 @@ export async function InvestigationPanel({
               </Section>
 
               {report.evidenceSufficiency === "insufficient" ? (
-                <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+                <p className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-foreground">
                   The evidence is not enough to explain this issue. Treat anything below
                   as a starting point, and see the next steps for what would help.
                 </p>

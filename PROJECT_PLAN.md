@@ -100,7 +100,7 @@ Scope as requested on 18 Dec 2026: GitHub App install flow, callback with secure
 - [x] Rate limits: GitHub headers parsed into typed errors (primary and secondary), at most one short in-request retry, `429` with `Retry-After` from the demo API
 - [x] Public demo (`/demo`, `/api/demo/repository`): URL validation and normalization, metadata plus one page of open issues, user token when signed in (D3) or anonymous, quota and reset time shown, short anonymous cache, no database or App code (enforced by a test)
 - [x] `docs/github-app.md`: exact OAuth App and GitHub App settings, permissions and events
-- [x] Navigation: Repositories and Public demo are live; Settings now points at Stage 8 (approval settings)
+- [x] Navigation: Repositories and Public demo are live; Settings now points at Stage 8 (approval settings). Removed from the menu on 20 Dec 2026, see "Dashboard UI polish"
 
 ### Verified
 
@@ -670,3 +670,15 @@ Real Gemini calls and real GitHub App round trips (no production credentials in 
 ### Needs your approval
 
 - **Merge.** No migration and no new required environment variable. Optional: add the Vercel WAF rule from docs/deployment.md § 8.
+
+## Dashboard UI polish (20 Dec 2026)
+
+Requested on 20 Dec 2026: improve the visual quality of the dashboard towards a professional developer-tool SaaS (layout, typography, navigation, tables and filters, loading and empty states, responsive behaviour, consistent colours and components) without replacing working features or API integrations with mock data.
+
+- **Navigation.** Evaluation and Settings were disabled placeholders labelled "Stage 8"; Stage 8 became the hardening stage with no new features, so they were never built. They are removed from the menu (your choice on 20 Dec 2026). The sidebar now groups Workspace (Overview, Repositories, Reviews, Insights) and Explore (Public demo), marks the current page, and the top bar shows breadcrumbs from the URL (`breadcrumbsFor` in `src/lib/navigation.ts`).
+- **Design tokens.** One indigo accent, cool-tinted neutrals, a canvas a step below cards, and semantic `success`, `warning` and `info` colours used by badges, notices and status dots in both themes. Chart colours are unchanged.
+- **Shared components.** `EmptyState`, `Stat`/`StatGrid`, `Table`, `Input`/`NativeSelect`, `FilterTabs` (link-based segmented control), `SectionNav` ("on this page" links) and an error boundary for dashboard pages (`app/(app)/error.tsx`).
+- **Overview** now shows real data for a signed-in user: tracked repositories, issues mirrored and triaged, items awaiting review, a table of tracked repositories with index status, triage coverage and last sync, the review queue, and a live database status. Without repositories it shows how to get started.
+- **Repositories** gains All / Tracked / Not tracked filters. **Issue triage** is a table with state tabs (filtered by the database query), search by title or number, and category and duplicate filters (`src/lib/issue-filters.ts`, applied to the 100 issues loaded); filters live in the URL and work without JavaScript.
+- **Issue page** has a clearer header and sticky section links. **Reviews** has summary counts. Loading skeletons follow each page's layout.
+- Tests: `tests/unit/navigation.test.ts` (breadcrumbs), `tests/unit/issue-filters.test.ts`, `tests/unit/format.test.ts`. Lint, format, typecheck, unit (556), integration (161), build and the 13 end-to-end smoke tests pass.

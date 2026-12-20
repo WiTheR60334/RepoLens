@@ -12,4 +12,4 @@ export function IssueFields({ location }: { location: IssueLocation }) {
 }
 
 export const fieldClass =
-  "rounded-md border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+  "min-h-8 rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 disabled:opacity-60 dark:bg-input/30";

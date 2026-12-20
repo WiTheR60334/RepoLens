@@ -1,11 +1,14 @@
 import "server-only";
 
+import { HistoryIcon } from "lucide-react";
+
 import { PendingButton } from "@/components/review/pending-button";
 import {
   fieldClass,
   IssueFields,
   type IssueLocation,
 } from "@/components/review/issue-fields";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Card,
   CardContent,
@@ -34,7 +37,7 @@ function ReanalysisForm({
   return (
     <form
       action={requestReanalysisAction}
-      className="flex flex-1 flex-col gap-2 rounded-lg border p-3"
+      className="flex flex-1 flex-col gap-2 rounded-lg border bg-muted/20 p-3.5"
     >
       <IssueFields location={location} />
       <input type="hidden" name="target" value={target} />
@@ -84,7 +87,7 @@ export function ReanalysisCard({
   active: { triage: boolean; investigation: boolean };
 }) {
   return (
-    <Card id="reanalysis" className="scroll-mt-20">
+    <Card id="reanalysis" className="scroll-mt-28">
       <CardHeader>
         <CardTitle>Request reanalysis</CardTitle>
         <CardDescription>
@@ -153,7 +156,7 @@ export function ReanalysisCard({
 /** The audit trail of review actions on one issue. */
 export function ReviewActivityCard({ activity }: { activity: readonly ActivityItem[] }) {
   return (
-    <Card id="activity" className="scroll-mt-20">
+    <Card id="activity" className="scroll-mt-28">
       <CardHeader>
         <CardTitle>Review activity</CardTitle>
         <CardDescription>
@@ -162,7 +165,7 @@ export function ReviewActivityCard({ activity }: { activity: readonly ActivityIt
       </CardHeader>
       <CardContent>
         {activity.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No review activity yet.</p>
+          <EmptyState compact icon={HistoryIcon} title="No review activity yet" />
         ) : (
           <ol className="flex flex-col gap-1 text-sm">
             {activity.map((item) => (

@@ -2,17 +2,15 @@ import type { LucideIcon } from "lucide-react";
 import {
   ChartColumnIcon,
   ClipboardCheckIcon,
-  FlaskConicalIcon,
   FolderGit2Icon,
   GlobeIcon,
   LayoutDashboardIcon,
-  SettingsIcon,
 } from "lucide-react";
 
 /**
- * Dashboard navigation. Sections that are not built yet are listed with the
- * roadmap stage that delivers them and render as disabled, so the menu never
- * links to an empty page.
+ * Dashboard navigation. Only pages that exist are listed. A section that is
+ * planned but not built can be added with `plannedStage`; it then renders as
+ * disabled, so the menu never links to an empty page.
  */
 export type NavItem = {
   title: string;
@@ -33,31 +31,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { title: "Overview", href: "/dashboard", icon: LayoutDashboardIcon },
       { title: "Repositories", href: "/repos", icon: FolderGit2Icon },
-      { title: "Public demo", href: "/demo", icon: GlobeIcon },
-      {
-        title: "Insights",
-        href: "/insights",
-        icon: ChartColumnIcon,
-      },
       { title: "Reviews", href: "/reviews", icon: ClipboardCheckIcon },
+      { title: "Insights", href: "/insights", icon: ChartColumnIcon },
     ],
   },
   {
-    title: "Quality",
-    items: [
-      {
-        title: "Evaluation",
-        href: "/evaluation",
-        icon: FlaskConicalIcon,
-        plannedStage: 8,
-      },
-      {
-        title: "Settings",
-        href: "/settings",
-        icon: SettingsIcon,
-        plannedStage: 8,
-      },
-    ],
+    title: "Explore",
+    items: [{ title: "Public demo", href: "/demo", icon: GlobeIcon }],
   },
 ];
 
@@ -75,4 +55,42 @@ export function isNavItemActive(pathname: string, href: string): boolean {
   const current = normalize(pathname);
   const target = normalize(href);
   return current === target || current.startsWith(`${target}/`);
+}
+
+export type Breadcrumb = {
+  label: string;
+  /** Undefined for the current page. */
+  href?: string;
+};
+
+const SECTION_LABELS: Record<string, string> = Object.fromEntries(
+  NAV_SECTIONS.flatMap((section) => section.items).map((item) => [item.href, item.title]),
+);
+
+/**
+ * Breadcrumbs for the top bar, from the pathname alone (no data fetching):
+ * "/repos/42/issues/7" gives Repositories › Issues › #7.
+ */
+export function breadcrumbsFor(pathname: string): Breadcrumb[] {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length === 0) return [];
+  const root = `/${parts[0]}`;
+  const rootLabel = SECTION_LABELS[root];
+  if (rootLabel === undefined) return [];
+  if (parts.length === 1) return [{ label: rootLabel }];
+
+  if (parts[0] === "repos" && parts[2] === "issues") {
+    const issuesHref = `/repos/${parts[1]}/issues`;
+    if (parts.length === 3) {
+      return [{ label: rootLabel, href: root }, { label: "Issues" }];
+    }
+    if (parts.length === 4) {
+      return [
+        { label: rootLabel, href: root },
+        { label: "Issues", href: issuesHref },
+        { label: `#${parts[3]}` },
+      ];
+    }
+  }
+  return [{ label: rootLabel, href: root }];
 }

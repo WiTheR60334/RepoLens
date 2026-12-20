@@ -150,8 +150,11 @@ export function FeedbackForm({
   );
 
   return (
-    <div id={anchor} className="flex scroll-mt-20 flex-col gap-3 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">
+    <div
+      id={anchor}
+      className="flex scroll-mt-28 flex-col gap-3 rounded-lg border bg-muted/20 p-3.5"
+    >
+      <h3 className="text-sm font-semibold">
         {target === "classification"
           ? "Review this classification"
           : "Review this investigation"}

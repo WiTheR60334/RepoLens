@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon, MessageSquareTextIcon } from "lucide-react";
 
 import { PendingButton } from "@/components/review/pending-button";
 import {
@@ -9,6 +9,7 @@ import {
   type IssueLocation,
 } from "@/components/review/issue-fields";
 import { ToneBadge } from "@/components/triage/triage-badges";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Card,
   CardContent,
@@ -77,7 +78,7 @@ function Proposal({
   return (
     <li
       id={`comment-${proposal.id}`}
-      className="flex scroll-mt-20 flex-col gap-2 px-3 py-3"
+      className="flex scroll-mt-28 flex-col gap-2 px-3 py-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">
@@ -254,7 +255,7 @@ export function CommentProposalsCard({
   now: Date;
 }) {
   return (
-    <Card id="comments" className="scroll-mt-20">
+    <Card id="comments" className="scroll-mt-28">
       <CardHeader>
         <CardTitle>GitHub comments</CardTitle>
         <CardDescription>
@@ -297,9 +298,11 @@ export function CommentProposalsCard({
           ) : null}
         </div>
         {proposals.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-6 py-6 text-center text-sm text-muted-foreground">
-            No comments proposed for this issue.
-          </p>
+          <EmptyState
+            compact
+            icon={MessageSquareTextIcon}
+            title="No comments proposed for this issue"
+          />
         ) : (
           <ul className="divide-y rounded-lg border">
             {proposals.map((proposal) => (
