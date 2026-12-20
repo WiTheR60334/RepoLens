@@ -519,11 +519,28 @@ Migration `0007_stage7_human_review` is additive (three new tables and one colum
 
 ### Needs your approval
 
-- **Merge.**
+- ~~Merge~~ Merged on 20 Dec (PR 12).
 - ~~Migration 0007 on Neon~~ Done on 20 Dec (production, development and this PR's preview branch), in one transaction each and recorded in Drizzle's journal. Checked on each: 8 migrations recorded, the three tables with 13 indexes, 21 foreign keys and 9 CHECKs, and `issue_triage_runs.bypass_ai_cache`.
-- **The GitHub App needs Issues: write** on each installation. The registration already asks for it (docs/github-app.md); if an installation accepted an older permission set, GitHub shows the owner a request to accept the new permissions, and until then posting fails with "permission denied" and nothing is posted.
-- **The first real comment.** Nothing has been posted to a real repository. I suggest a first test on a WiTheR60334/ESD issue once you approve.
+- ~~The GitHub App needs Issues: write~~ The ESD installation has it: the first real comment below was posted with it. Other installations still need the owner to accept it; until then posting fails with "permission denied" and nothing is posted.
+- ~~The first real comment~~ Posted on 20 Dec; see "First real comment" below.
 - **The eight-stage numbering** described at the top of this file, and where history/correlation and semantic code search should go.
+
+### First real comment
+
+Posted from production on 20 Dec 2026 by WiTheR, on [WiTheR60334/ESD#5](https://github.com/WiTheR60334/ESD/issues/5#issuecomment-7881724683) (GitHub comment `7881724683`). Checked against `comment_proposals` and `audit_log` in Neon production:
+
+| Time (UTC)   | Audit entry              | Detail                                                                                         |
+| ------------ | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| 06:08:11     | `investigation.reviewed` | Investigation 5 (`investigate-v2`, `gemini-3.5-flash-lite`) rated accurate                     |
+| 06:11:25     | `comment.drafted`        | Proposal 1, investigation summary, text `4cc8f0bb…`                                            |
+| 06:14:08     | `comment.edited`         | Text changed to `f9ce42ab…` before approval                                                    |
+| 06:14:15.419 | `comment.approved`       | Approved by WiTheR, attempt 1, from `pending`, no check needed                                 |
+| 06:14:16.548 | `comment.published`      | Comment `7881724683` created; not an existing comment found by marker (`foundExisting: false`) |
+
+- Exactly one post: one proposal, `attempts = 1`, one `comment.approved` and one `comment.published`, no `comment.publish_failed`.
+- The approved text (`f9ce42ab…`) is the edited text, and it is the text stored as posted.
+- The proposal records the approver (WiTheR), `approved_at` 06:14:15.418 and `published_at` 06:14:16.547 UTC.
+- The comment list on GitHub itself was not read from here (this session's GitHub access covers RepoLens only); the comment ID and URL above are the ones GitHub returned for the POST.
 
 ### Deferred, with reason
 
