@@ -373,7 +373,7 @@ Run 2 made a second Gemini call because the first returned `unavailable`.
 - Check X02 requires `content-type` in `Access-Control-Allow-Headers` (`api-contract/conformance/cors.conf.js` lines 22-24 and 38-39).
 - The mock sends both headers (`api-contract/mock/server.js` line 19).
 
-**Proposed fixes, within Stage 5 and without semantic code search (not started, awaiting review):**
+**Proposed fixes, within Stage 5 and without semantic code search (approved 20 Dec; implemented, see "Validation improvements after the first real investigations" below):**
 
 1. Weight keyword terms by rarity. Drop or down-weight terms present in most chunks of the repository, and rank by the number of distinct rare terms matched, not by raw occurrences.
 2. Count path words above body words. When the issue names documentation (`README`, `docs`), boost Markdown and docs files.
