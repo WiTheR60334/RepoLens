@@ -373,7 +373,7 @@ Run 2 made a second Gemini call because the first returned `unavailable`.
 - Check X02 requires `content-type` in `Access-Control-Allow-Headers` (`api-contract/conformance/cors.conf.js` lines 22-24 and 38-39).
 - The mock sends both headers (`api-contract/mock/server.js` line 19).
 
-**Proposed fixes, within Stage 5 and without semantic code search (not started, awaiting review):**
+**Proposed fixes, within Stage 5 and without semantic code search (approved 20 Dec; implemented, see "Validation improvements after the first real investigations" below):**
 
 1. Weight keyword terms by rarity. Drop or down-weight terms present in most chunks of the repository, and rank by the number of distinct rare terms matched, not by raw occurrences.
 2. Count path words above body words. When the issue names documentation (`README`, `docs`), boost Markdown and docs files.
@@ -387,11 +387,32 @@ Run 2 made a second Gemini call because the first returned `unavailable`.
 - Each investigation reads GitHub live (about 10 to 25 requests). Commits and PRs are not mirrored in the database yet.
 - Comments of related issues are not read, only their text and state; timelines are read for up to three resolved related issues.
 - Free-text scanning can be over-cautious: a correct file name the model writes without a slash or line number is not checked, and a real reference phrased unusually may be marked unverified.
+- The claim/evidence split is by citation kind, not meaning. A hypothesis that cites a code excerpt counts as repository-supported even if that excerpt does not prove it. The validator cannot judge reasoning; it catches the case where nothing independent is cited, or where the hypothesis names code the index does not contain.
+- Missing-reference checks cover file paths, identifiers in code formatting and identifier-like triage components only. Names written in plain prose are not checked. "Not found" means not in the indexed files at the indexed commit.
+- Keyword ranking still matches words, not meaning. In ESD #4, small READMEs that only share "lab", "react" and "readme" (for example `react-lab4/mock/README.md`) still rank below `oauth-lab/src/api/client.js`.
 
 ### Deferred, with reason
 
 - Automatic investigation on `issues.opened`: costs quota per issue; easy to add behind a setting when wanted.
 - Feedback on reports (helpful / wrong): Stage 8.
+
+### Validation improvements after the first real investigations (PR pending review)
+
+Approved on 20 Dec 2026 after the ESD #4 and #5 investigations. No database migration: the new fields live in the existing `report`, `validation` and `retrieval_stats` JSON columns. Versions move to `investigate-v2`, `evidence-v2` and `citations-v2`, so new runs are distinguishable from old ones.
+
+- [x] Code keyword ranking weights distinct terms by rarity in the repository (BM25-style IDF), counts path matches twice, and boosts README and Markdown files for documentation issues. Path search, keyword search and RRF are kept; no embeddings.
+- [x] Facts, components and hypotheses carry a basis: repository (code, commit or PR), related issues, or the issue report alone. A hypothesis resting only on the issue is marked unverified. When the main hypothesis has no code, commit or PR support, confidence is capped at medium and "sufficient" becomes "partial".
+- [x] Paths and specific identifiers named in the issue are checked against the index. Names not found are reported as "not found in the indexed repository", not as absent, and a hypothesis or component naming one is marked.
+- [x] A citation of a narrower line range inside an excerpt that was shown is accepted and mapped to that excerpt. Ranges outside the shown lines (including lines lost to truncation), invented paths and the wrong kind are still rejected.
+- [x] Regression tests replay ESD #4 and #5 (`tests/helpers/esd-*.ts`).
+
+| ESD case                           | Before                                                                                                                                      | After                                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| #4 keyword rank (production index) | `react-lab3/tools/carry.js` 1, `js-lab2/tools/carry.js` 2, `oauth-lab/src/api/client.js` 3, `oauth-lab/tools/carry.js` 4, React READMEs 5-7 | React READMEs 2-4, `oauth-lab/src/api/client.js` 19, `react-lab3/tools/carry.js` 34, `js-lab2/tools/carry.js` 44, `oauth-lab/tools/carry.js` 74 |
+| #5 investigation 3 replayed        | high confidence, sufficient, hypothesis "supported"                                                                                         | medium, partial, hypothesis unverified (issue report only; names `CorsConfigurationSource` and `setAllowedHeaders`, not found in the index)     |
+| #5 investigation 1 replayed        | 4 of 11 citations removed (narrower ranges)                                                                                                 | 0 removed, 3 narrower ranges accepted; still medium                                                                                             |
+
+Not verified yet: a real Gemini run with `investigate-v2`. Re-running ESD #4 and #5 after merge is the check.
 
 ## Decisions
 

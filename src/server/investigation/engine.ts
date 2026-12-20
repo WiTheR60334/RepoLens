@@ -54,6 +54,7 @@ import {
 import { buildInvestigationPrompt, INVESTIGATION_SYSTEM_PROMPT } from "./prompt";
 import { buildInvestigationQuery, type InvestigationQuery } from "./query";
 import { modelReportSchema } from "./report-schema";
+import { findMissingReferences, indexSummary } from "./references";
 import { searchCode } from "./retrieve-code";
 import { newBoundary } from "./safety";
 import { insufficientEvidenceReport, validateReport } from "./validate";
@@ -503,6 +504,14 @@ export async function gatherInvestigationStep(
       limit: deps.maxCodeExcerpts,
     });
     const relevantPaths = [...new Set(codeHits.map((hit) => hit.chunk.path))];
+    // Names the issue relies on that the index does not contain.
+    const index =
+      repo.indexedCommitSha !== null
+        ? await indexSummary(deps.db, repo.id, repo.indexedCommitSha)
+        : null;
+    const missingReferences = index
+      ? await findMissingReferences(deps.db, repo.id, query.namedReferences)
+      : [];
 
     // 5. Commits and pull requests.
     const resolved = related.filter(
@@ -707,6 +716,8 @@ export async function gatherInvestigationStep(
       injectionFlagged: assembled.items.filter((item) => item.injectionFlags.length > 0)
         .length,
       notes: [...new Set(notes)],
+      missingReferences,
+      ...(index ? { indexedFileCount: index.fileCount } : {}),
     };
 
     const stored = await deps.db.transaction(async (tx) => {
@@ -813,10 +824,19 @@ export async function analyzeInvestigationStep(
     .orderBy(investigationEvidence.rank);
   const evidence = rows.map(evidenceFromRow);
   const targetKey = issueKey(issue.number);
+  const stats = run.retrievalStats;
   const context = {
     evidence,
     targetNumber: issue.number,
-    retrievalLimitations: run.retrievalStats?.notes ?? [],
+    retrievalLimitations: stats?.notes ?? [],
+    missingReferences: stats?.missingReferences ?? [],
+    index:
+      stats?.indexedFileCount !== undefined
+        ? {
+            fileCount: stats.indexedFileCount,
+            commitSha: stats.codeCommitSha ?? repo?.indexedCommitSha ?? null,
+          }
+        : null,
   };
   const hasSupport = evidence.some(
     (item) => item.key !== targetKey && item.kind !== "comment",
@@ -841,6 +861,7 @@ export async function analyzeInvestigationStep(
             title: issue.title,
             repositoryFullName: repo?.fullName ?? "",
             triageSummary: null,
+            missingReferences: context.missingReferences,
           },
           evidence,
           boundary,

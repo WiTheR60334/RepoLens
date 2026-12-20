@@ -14,6 +14,15 @@ import type { InvestigationQuery } from "./query";
  *  2. keyword search with Postgres full-text search ('simple' config, so
  *     identifiers are matched as written and split into words);
  * fused with reciprocal rank fusion, at most two excerpts per file.
+ *
+ * Keyword ranking (evidence-v2) scores each chunk by the distinct query
+ * terms it contains, each weighted by how rare the term is in this
+ * repository's chunks (BM25-style inverse document frequency). Repeating a
+ * word does not add score, so a file that says "file" and "path" twenty
+ * times no longer beats one that matches several informative terms. A term
+ * found in the file's path counts PATH_TERM_WEIGHT times; documentation
+ * files get DOCS_BOOST when the issue is about documentation.
+ *
  * Semantic code search with embeddings is planned for code search (Stage 6);
  * the lexical signals here are cheap, need no model calls and are exact.
  */
@@ -26,6 +35,52 @@ export type CodeHit = {
 };
 
 const K = 60;
+
+/** A query term found in a chunk's file path counts this many times. */
+export const PATH_TERM_WEIGHT = 2;
+/** Multiplier for documentation files when the issue is about documentation. */
+export const DOCS_BOOST = 1.5;
+
+/** Files treated as documentation for DOCS_BOOST. */
+export const DOCUMENTATION_FILE =
+  /(^|\/)(readme|changelog|contributing)[^/]*$|\.(md|mdx|markdown|rst|adoc|txt)$/i;
+const DOCUMENTATION_FILE_SQL =
+  "(^|/)(readme|changelog|contributing)[^/]*$|\\.(md|mdx|markdown|rst|adoc|txt)$";
+
+/** Words that mark an issue as being about documentation. */
+const DOCUMENTATION_WORDS = new Set([
+  "readme",
+  "documentation",
+  "docs",
+  "doc",
+  "typo",
+  "typos",
+  "spelling",
+  "misspelled",
+  "wording",
+  "tutorial",
+  "guide",
+  "markdown",
+  "changelog",
+]);
+
+/** True when the issue's title, summary or components talk about documentation. */
+export function isDocumentationQuery(query: InvestigationQuery): boolean {
+  const text = [query.title, query.summary ?? "", ...query.components].join(" ");
+  return (text.toLowerCase().match(/[a-z]+/g) ?? []).some((word) =>
+    DOCUMENTATION_WORDS.has(word),
+  );
+}
+
+/**
+ * BM25-style inverse document frequency: about ln(N) for a term in one
+ * chunk, falling towards zero for a term in almost every chunk.
+ */
+export function termIdf(documentFrequency: number, totalChunks: number): number {
+  return Math.log(
+    1 + (totalChunks - documentFrequency + 0.5) / (documentFrequency + 0.5),
+  );
+}
 
 export function codeSearchTerms(query: InvestigationQuery): string[] {
   const terms = new Set<string>();
@@ -84,23 +139,69 @@ async function pathMentionHits(
   return out;
 }
 
-async function keywordHits(
+export type KeywordHit = { id: number; score: number; matched: string[] };
+
+export async function keywordHits(
   db: Database,
   repositoryId: number,
   terms: readonly string[],
   limit: number,
-): Promise<{ id: number; score: number }[]> {
+  options: { documentation: boolean },
+): Promise<KeywordHit[]> {
   if (terms.length === 0) return [];
-  const expr = terms.map((term) => `'${term.replace(/'/g, "")}'`).join(" | ");
-  const result = await db.execute<{ id: string | number; score: number }>(sql`
-    select c.id, ts_rank_cd(c.search_vector, to_tsquery('simple', ${expr}), 32) as score
+  const termList = sql.join(
+    terms.map((term) => sql`(${term}::text)`),
+    sql`, `,
+  );
+  // Document frequency of each term among this repository's chunks. Terms
+  // are quoted with quote_literal, so input never becomes tsquery operators.
+  const stats = await db.execute<{
+    term: string;
+    df: string | number;
+    n: string | number;
+  }>(sql`
+    select t.term,
+      (select count(*) from code_chunks c
+        where c.repository_id = ${repositoryId} and c.search_vector @@ to_tsquery('simple', quote_literal(t.term))) as df,
+      (select count(*) from code_chunks c where c.repository_id = ${repositoryId}) as n
+    from (values ${termList}) as t(term)
+  `);
+  const weighted = stats.rows
+    .map((row) => ({
+      term: row.term,
+      idf: termIdf(Number(row.df), Number(row.n)),
+      df: Number(row.df),
+    }))
+    .filter((row) => row.df > 0);
+  if (weighted.length === 0) return [];
+  const weights = sql.join(
+    weighted.map((row) => sql`(${row.term}::text, ${row.idf}::float8)`),
+    sql`, `,
+  );
+  // Path words as chunkSearchText splits them: camelCase, then non-alphanumerics.
+  const pathWords = sql`to_tsvector('simple', lower(regexp_replace(regexp_replace(c.path, '([a-z0-9])([A-Z])', '\\1 \\2', 'g'), '([A-Z]+)([A-Z][a-z])', '\\1 \\2', 'g')))`;
+  const result = await db.execute<{
+    id: string | number;
+    score: number;
+    matched: string[];
+  }>(sql`
+    with w(term, idf) as (values ${weights})
+    select c.id,
+      sum(w.idf * case when ${pathWords} @@ to_tsquery('simple', quote_literal(w.term)) then ${PATH_TERM_WEIGHT}::float8 else 1 end)
+        * case when ${options.documentation} and c.path ~* ${DOCUMENTATION_FILE_SQL} then ${DOCS_BOOST}::float8 else 1 end as score,
+      array_agg(w.term order by w.idf desc, w.term) as matched
     from code_chunks c
+    join w on c.search_vector @@ to_tsquery('simple', quote_literal(w.term))
     where c.repository_id = ${repositoryId}
-      and c.search_vector @@ to_tsquery('simple', ${expr})
+    group by c.id
     order by score desc, c.id
     limit ${limit}
   `);
-  return result.rows.map((row) => ({ id: Number(row.id), score: Number(row.score) }));
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    score: Number(row.score),
+    matched: row.matched,
+  }));
 }
 
 export async function searchCode(
@@ -112,7 +213,9 @@ export async function searchCode(
   const perFile = options.perFile ?? 2;
   const [mentioned, keyword] = await Promise.all([
     pathMentionHits(db, repositoryId, query),
-    keywordHits(db, repositoryId, codeSearchTerms(query), 40),
+    keywordHits(db, repositoryId, codeSearchTerms(query), 40, {
+      documentation: isDocumentationQuery(query),
+    }),
   ]);
   const keywordRows =
     keyword.length > 0
@@ -148,7 +251,9 @@ export async function searchCode(
       ({ chunk: row, score: 0, reasons: [], keywordRank: null } satisfies CodeHit);
     entry.score += 1 / (K + index + 1);
     entry.keywordRank = index + 1;
-    entry.reasons.push(`keyword match #${index + 1}`);
+    entry.reasons.push(
+      `keyword match #${index + 1} (${hit.matched.slice(0, 4).join(", ")})`,
+    );
     hits.set(row.id, entry);
   });
 

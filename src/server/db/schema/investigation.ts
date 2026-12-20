@@ -130,6 +130,20 @@ export const CHANGE_RELATIONSHIPS = [
 export type ChangeRelationship = (typeof CHANGE_RELATIONSHIPS)[number];
 
 /**
+ * Where a statement's support comes from, decided by code from the kinds of
+ * its valid citations:
+ *  - repository: at least one code excerpt, commit or pull request;
+ *  - related_issues: other issues, but no code, commit or pull request;
+ *  - issue_report: only the investigated issue and its comments, which are
+ *    what the reporter says, not independent proof.
+ */
+export const EVIDENCE_BASES = ["repository", "related_issues", "issue_report"] as const;
+export type EvidenceBasis = (typeof EVIDENCE_BASES)[number];
+
+/** A name from the issue that the repository index does not contain. */
+export type MissingReference = { kind: "path" | "identifier"; value: string };
+
+/**
  * The stored report: the model's answer after server-side validation. Every
  * evidence ID in it exists in the investigation's evidence, every file path
  * and line range lies inside code the model was shown, and every commit or
@@ -141,8 +155,21 @@ export type InvestigationReport = {
   problemSummary: string;
   evidenceSufficiency: EvidenceSufficiency;
   sufficiencyNote: string;
-  components: { name: string; reason: string; evidenceIds: string[] }[];
-  facts: { statement: string; evidenceIds: string[] }[];
+  components: {
+    name: string;
+    reason: string;
+    evidenceIds: string[];
+    /** Absent in reports from citations-v1. */
+    basis?: EvidenceBasis;
+    /** The component is a name from the issue that the index does not contain. */
+    notFoundInRepository?: boolean;
+  }[];
+  facts: {
+    statement: string;
+    evidenceIds: string[];
+    /** Absent in reports from citations-v1. */
+    basis?: EvidenceBasis;
+  }[];
   hypotheses: {
     title: string;
     explanation: string;
@@ -152,6 +179,15 @@ export type InvestigationReport = {
     verification: string;
     /** False when no supporting citation survived validation. */
     supported: boolean;
+    /** Basis of the supporting citations, or "none". Absent in citations-v1. */
+    support?: EvidenceBasis | "none";
+    /**
+     * True only when code, a commit or a pull request supports it and it
+     * names nothing the index lacks. Absent in citations-v1.
+     */
+    verified?: boolean;
+    /** Names in the hypothesis that were not found in the indexed repository. */
+    unverifiedReferences?: string[];
   }[];
   relevantFiles: {
     evidenceId: string;
@@ -179,6 +215,8 @@ export type InvestigationReport = {
   confidence: ReportConfidence;
   modelConfidence: ReportConfidence;
   limitations: string[];
+  /** Names from the issue not found in the indexed repository. Absent in citations-v1. */
+  missingReferences?: MissingReference[];
 };
 
 export const CITATION_ISSUE_KINDS = [
@@ -202,6 +240,11 @@ export type CitationValidation = {
   valid: number;
   /** Citations, entries or mentions removed or rewritten. */
   removed: number;
+  /**
+   * Valid citations of a narrower line range inside a code excerpt that was
+   * shown, mapped to that excerpt's ID. Absent in citations-v1.
+   */
+  narrowed?: number;
   issues: { location: string; kind: CitationIssueKind; detail: string }[];
 };
 
@@ -236,6 +279,10 @@ export type RetrievalStats = {
   injectionFlagged: number;
   /** Limitations known before the model ran; repeated in the report. */
   notes: string[];
+  /** Names from the issue not found in the index (evidence-v2). */
+  missingReferences?: MissingReference[];
+  /** Files in the repository index when the evidence was gathered (evidence-v2). */
+  indexedFileCount?: number;
 };
 
 /**

@@ -17,6 +17,43 @@ export const CONFIDENCE_DISPLAY: Record<string, { label: string; tone: Tone }> =
   low: { label: "Confidence: low", tone: "warning" },
 };
 
+/** Where a fact's support comes from (citations-v2; absent before). */
+export const FACT_BASIS_SECTIONS = [
+  { basis: "repository", title: "Established from the repository" },
+  { basis: "related_issues", title: "Reported in related issues" },
+  { basis: "issue_report", title: "Reported in the issue (not independently verified)" },
+] as const;
+
+/** A hypothesis's verification state, for its badge. */
+export function hypothesisStatus(hypothesis: {
+  supported: boolean;
+  support?: string;
+  verified?: boolean;
+  unverifiedReferences?: string[];
+}): { label: string; tone: Tone } | null {
+  if (!hypothesis.supported) {
+    return { label: "No verified supporting evidence", tone: "warning" };
+  }
+  // Reports from citations-v1 carry no verification state.
+  if (hypothesis.verified === undefined) return null;
+  if (hypothesis.verified) {
+    return { label: "Supported by code or history", tone: "positive" };
+  }
+  if ((hypothesis.unverifiedReferences?.length ?? 0) > 0) {
+    return {
+      label: "Unverified: names code not found in the repository",
+      tone: "warning",
+    };
+  }
+  if (hypothesis.support === "issue_report") {
+    return { label: "Unverified: rests only on the issue report", tone: "warning" };
+  }
+  return {
+    label: "Unverified: no supporting code, commit or pull request",
+    tone: "warning",
+  };
+}
+
 export const LIKELIHOOD_LABELS: Record<string, string> = {
   high: "Likely",
   medium: "Plausible",
