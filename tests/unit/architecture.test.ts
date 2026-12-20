@@ -83,10 +83,49 @@ describe("product mode separation", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("no code path mints a GitHub token with write permissions yet", () => {
-    const offenders = listSourceFiles(join(root, "src/server"))
+  it("only the approved-comment token asks for a write permission", () => {
+    const writers = listSourceFiles(join(root, "src/server"))
       .filter((file) => /:\s*"write"/.test(readFileSync(file, "utf8")))
       .map((file) => relative(root, file));
-    expect(offenders).toEqual([]);
+    expect(writers).toEqual(["src/server/github-app/config.ts"]);
+    const config = readFileSync(join(root, "src/server/github-app/config.ts"), "utf8");
+    expect(config.match(/:\s*"write"/g)).toHaveLength(1);
+    expect(config).toMatch(
+      /COMMENT_TOKEN_PERMISSIONS = \{\s*metadata: "read",\s*issues: "write",\s*\}/,
+    );
+  });
+
+  it("only the comment publisher uses the write token", () => {
+    const users = [
+      ...listSourceFiles(join(root, "src")),
+      ...listSourceFiles(join(root, "app")),
+    ]
+      .filter((file) => readFileSync(file, "utf8").includes("COMMENT_TOKEN_PERMISSIONS"))
+      .map((file) => relative(root, file))
+      .sort();
+    expect(users).toEqual([
+      "src/server/github-app/config.ts",
+      "src/server/review/github-comments.ts",
+    ]);
+  });
+
+  it("the comment publisher is only reached through an explicit approval", () => {
+    // Opening a publisher posts nothing by itself; only approveCommentProposal
+    // calls createComment, and only the approve Server Action calls it.
+    const callers = [
+      ...listSourceFiles(join(root, "src")),
+      ...listSourceFiles(join(root, "app")),
+    ]
+      .filter((file) => /\.createComment\(/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file));
+    expect(callers).toEqual(["src/server/review/comments.ts"]);
+    const approvers = [
+      ...listSourceFiles(join(root, "src")),
+      ...listSourceFiles(join(root, "app")),
+    ]
+      .filter((file) => !file.endsWith("src/server/review/comments.ts"))
+      .filter((file) => /approveCommentProposal\(/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file));
+    expect(approvers).toEqual(["src/server/actions/review.ts"]);
   });
 });

@@ -4,7 +4,7 @@
 
 Repository intelligence and issue investigation platform: triage, duplicate detection, repository indexing, issue-to-code correlation, evidence-backed investigations, engineering insights, and human-approved actions for GitHub repositories.
 
-Status: Stage 6 (engineering intelligence dashboard) of 10, awaiting review. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+Status: Stage 7 (human review and feedback) of 8, awaiting review. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 ## Requirements
 
@@ -69,5 +69,9 @@ With `GEMINI_API_KEY` set, **Investigate** on an issue page gathers the issue an
 ### Insights
 
 `/insights` shows engineering metrics for the repositories you track: issue counts and categories, duplicate clusters, issue age, opened/closed/reopened trends, affected code areas and components, recurring patterns, investigation activity, and how people's duplicate decisions compare with the model's. Everything is calculated from rows RepoLens has stored; filter by repository with the selector (or `?repo=<id>`). No extra configuration.
+
+### Human review
+
+Every AI result can be reviewed by the people who manage the repository. On an issue page: rate the classification and the investigation report (accurate, partly accurate, inaccurate, what was wrong, the right category and priority), approve or reject duplicate suggestions, request a fresh triage or investigation with a reason, and draft a GitHub comment from a result. **Nothing is posted to GitHub until a person approves the exact text**; the comment is then posted once by the GitHub App (Issues: write, narrowed to the repository), and failures are shown with the reason and can be retried safely. `/reviews` lists everything waiting, and every action is in the audit log. Posting needs the GitHub App variables; reanalysis needs `GEMINI_API_KEY`.
 
 `npm run eval:duplicates` measures duplicate detection on the labelled dataset in `eval/datasets/` (offline baseline by default; `EVAL_PROVIDER=gemini` with a key for real models). See [eval/README.md](eval/README.md).

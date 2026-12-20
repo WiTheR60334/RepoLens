@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   ChartColumnIcon,
+  ClipboardCheckIcon,
   FlaskConicalIcon,
   FolderGit2Icon,
   GlobeIcon,
@@ -38,6 +39,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: "/insights",
         icon: ChartColumnIcon,
       },
+      { title: "Reviews", href: "/reviews", icon: ClipboardCheckIcon },
     ],
   },
   {
@@ -47,7 +49,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         title: "Evaluation",
         href: "/evaluation",
         icon: FlaskConicalIcon,
-        plannedStage: 10,
+        plannedStage: 8,
       },
       {
         title: "Settings",

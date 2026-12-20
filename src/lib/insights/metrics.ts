@@ -94,8 +94,20 @@ export type InsightsInput = {
   reopens: ReopenFact[];
   investigations: InvestigationFact[];
   aiCalls: AiCallGroup[];
+  /** Stage 7: people's accuracy reviews of classifications and investigations. */
+  accuracyReviews?: AccuracyReviewFact[];
   /** Weeks shown in trend charts, ending with the week that contains `now`. */
   weeks?: number;
+};
+
+/** One person's accuracy review of one AI result (ai_feedback). */
+export type AccuracyReviewFact = {
+  target: "classification" | "investigation";
+  verdict: "accurate" | "partially_accurate" | "inaccurate";
+  /** Prompt version of the reviewed result, from the stored snapshot. */
+  promptVersion: string | null;
+  correctedCategory: string | null;
+  correctedPriority: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -836,6 +848,80 @@ export function feedbackMetrics(
   };
 }
 
+export type AccuracyByVersion = {
+  promptVersion: string;
+  reviews: number;
+  accurate: number;
+  accuracyRate: number | null;
+};
+
+export type AccuracySummary = {
+  reviews: number;
+  accurate: number;
+  partial: number;
+  inaccurate: number;
+  /** Reviews that said "accurate", of all reviews. Partly accurate is not accurate. */
+  accuracyRate: number | null;
+  byPromptVersion: AccuracyByVersion[];
+};
+
+export type AccuracyMetrics = {
+  classification: AccuracySummary & {
+    /** Reviews that gave a different category or priority. */
+    categoryCorrections: number;
+    priorityCorrections: number;
+  };
+  investigation: AccuracySummary;
+};
+
+function summarize(reviews: readonly AccuracyReviewFact[]): AccuracySummary {
+  const count = (verdict: AccuracyReviewFact["verdict"]) =>
+    reviews.filter((review) => review.verdict === verdict).length;
+  const versions = new Map<string, { reviews: number; accurate: number }>();
+  for (const review of reviews) {
+    const key = review.promptVersion ?? "unknown";
+    const entry = versions.get(key) ?? { reviews: 0, accurate: 0 };
+    entry.reviews += 1;
+    if (review.verdict === "accurate") entry.accurate += 1;
+    versions.set(key, entry);
+  }
+  const accurate = count("accurate");
+  return {
+    reviews: reviews.length,
+    accurate,
+    partial: count("partially_accurate"),
+    inaccurate: count("inaccurate"),
+    accuracyRate: rate(accurate, reviews.length),
+    byPromptVersion: [...versions.entries()]
+      .map(([promptVersion, v]) => ({
+        promptVersion,
+        reviews: v.reviews,
+        accurate: v.accurate,
+        accuracyRate: rate(v.accurate, v.reviews),
+      }))
+      .sort(
+        (a, b) => b.reviews - a.reviews || a.promptVersion.localeCompare(b.promptVersion),
+      ),
+  };
+}
+
+/** How accurate people found classifications and investigation reports. */
+export function accuracyMetrics(reviews: readonly AccuracyReviewFact[]): AccuracyMetrics {
+  const classification = reviews.filter((review) => review.target === "classification");
+  return {
+    classification: {
+      ...summarize(classification),
+      categoryCorrections: classification.filter((r) => r.correctedCategory !== null)
+        .length,
+      priorityCorrections: classification.filter((r) => r.correctedPriority !== null)
+        .length,
+    },
+    investigation: summarize(
+      reviews.filter((review) => review.target === "investigation"),
+    ),
+  };
+}
+
 export type AiUsageByPurpose = {
   purpose: string;
   calls: number;
@@ -980,6 +1066,7 @@ export type InsightsSnapshot = {
   patterns: RecurringPattern[];
   investigations: InvestigationActivity;
   feedback: FeedbackMetrics;
+  accuracy: AccuracyMetrics;
   ai: AiEvaluation;
 };
 
@@ -997,6 +1084,7 @@ export function computeInsights(input: InsightsInput): InsightsSnapshot {
     patterns: recurringPatterns(input.issues, input.investigations),
     investigations: investigationActivity(input.investigations, input.now, weeks),
     feedback: feedbackMetrics(input.suggestions, input.reviews),
+    accuracy: accuracyMetrics(input.accuracyReviews ?? []),
     ai: aiEvaluation(input.aiCalls, input.issues, input.investigations),
   };
 }

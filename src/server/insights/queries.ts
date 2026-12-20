@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   computeInsights,
   INSIGHT_CATEGORIES,
+  type AccuracyReviewFact,
   type AiCallGroup,
   type InsightCategory,
   type InsightsInput,
@@ -18,6 +19,7 @@ import {
 import type { Executor } from "@/server/db/client";
 import {
   aiCalls,
+  aiFeedback,
   duplicateReviews,
   duplicateSuggestions,
   investigations,
@@ -81,9 +83,28 @@ export async function loadInsightsInput(
       reopens: [],
       investigations: [],
       aiCalls: [],
+      accuracyReviews: [],
     };
   }
   const latest = latestCompletedTriage(db, repositoryIds);
+
+  const accuracyRows = await db
+    .select({
+      target: aiFeedback.targetType,
+      verdict: aiFeedback.verdict,
+      snapshot: aiFeedback.aiSnapshot,
+      correctedCategory: aiFeedback.correctedCategory,
+      correctedPriority: aiFeedback.correctedPriority,
+    })
+    .from(aiFeedback)
+    .where(inArray(aiFeedback.repositoryId, repositoryIds));
+  const accuracyReviews: AccuracyReviewFact[] = accuracyRows.map((row) => ({
+    target: row.target,
+    verdict: row.verdict,
+    promptVersion: row.snapshot.promptVersion ?? null,
+    correctedCategory: row.correctedCategory,
+    correctedPriority: row.correctedPriority,
+  }));
 
   const [issueRows, suggestionRows, reviewRows, reopenRows, investigationRows, aiRows] =
     await Promise.all([
@@ -241,6 +262,7 @@ export async function loadInsightsInput(
     reopens,
     investigations: investigationFacts,
     aiCalls: aiGroups,
+    accuracyReviews,
   };
 }
 

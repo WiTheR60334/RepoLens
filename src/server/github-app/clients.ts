@@ -52,13 +52,17 @@ export function createAppClient(config: GitHubAppConfig): GitHubClient {
 export type InstallationTokenScope = {
   /** Limit the token to these repositories (GitHub repository IDs). */
   repositoryIds?: readonly number[];
-  /** Read-only permissions to request; defaults to READ_ONLY_TOKEN_PERMISSIONS. */
-  permissions?: Readonly<Record<string, "read">>;
+  /**
+   * Permissions to request; defaults to READ_ONLY_TOKEN_PERMISSIONS. Only
+   * the approved-comment token (config.ts) includes a write permission.
+   */
+  permissions?: Readonly<Record<string, "read" | "write">>;
 };
 
 /**
- * Client authenticated as one installation, with a token narrowed to
- * read-only permissions and, when given, to specific repositories.
+ * Client authenticated as one installation, with a token narrowed to the
+ * requested permissions (read-only by default) and, when given, to specific
+ * repositories.
  */
 export async function createInstallationClient(
   config: GitHubAppConfig,

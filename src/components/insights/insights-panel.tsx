@@ -311,7 +311,7 @@ function Dashboard({
   names: RepoNames;
   multiRepo: boolean;
 }) {
-  const { totals, age, reopens, investigations, feedback, ai } = snapshot;
+  const { totals, age, reopens, investigations, feedback, accuracy, ai } = snapshot;
   const potentialClusters = snapshot.clusters.length;
   const issuesInClusters = snapshot.clusters.reduce((sum, c) => sum + c.issues.length, 0);
 
@@ -376,7 +376,7 @@ function Dashboard({
       {/* 9 and 10 */}
       <div className="grid gap-6 lg:grid-cols-2">
         <InvestigationsCard snapshot={snapshot} />
-        <FeedbackCard feedback={feedback} ai={ai} />
+        <FeedbackCard feedback={feedback} accuracy={accuracy} ai={ai} />
       </div>
     </div>
   );
@@ -858,11 +858,66 @@ function InvestigationsCard({ snapshot }: { snapshot: InsightsSnapshot }) {
   );
 }
 
+function AccuracyBlock({ accuracy }: { accuracy: InsightsSnapshot["accuracy"] }) {
+  const rows = [
+    { label: "Classifications", summary: accuracy.classification },
+    { label: "Investigations", summary: accuracy.investigation },
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">Accuracy reviews</h3>
+      {accuracy.classification.reviews + accuracy.investigation.reviews === 0 ? (
+        <Empty>
+          Nobody has reviewed a classification or investigation for accuracy yet. Reviews
+          are made on each issue page and listed under Reviews.
+        </Empty>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {rows.map(({ label, summary }) => (
+              <MiniStat
+                key={label}
+                label={`${label} accurate`}
+                value={`${formatRate(summary.accuracyRate)} (${summary.accurate}/${summary.reviews})`}
+              />
+            ))}
+            <MiniStat
+              label="Category corrections"
+              value={formatCount(accuracy.classification.categoryCorrections)}
+            />
+            <MiniStat
+              label="Priority corrections"
+              value={formatCount(accuracy.classification.priorityCorrections)}
+            />
+          </dl>
+          <p className="text-xs text-muted-foreground">
+            {rows
+              .filter(({ summary }) => summary.reviews > 0)
+              .map(
+                ({ label, summary }) =>
+                  `${label}: ${summary.partial} partly accurate, ${summary.inaccurate} inaccurate; by prompt version ${summary.byPromptVersion
+                    .map(
+                      (v) =>
+                        `${v.promptVersion} ${formatRate(v.accuracyRate)} (${v.accurate}/${v.reviews})`,
+                    )
+                    .join(", ")}.`,
+              )
+              .join(" ")}{" "}
+            Partly accurate does not count as accurate.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function FeedbackCard({
   feedback,
+  accuracy,
   ai,
 }: {
   feedback: InsightsSnapshot["feedback"];
+  accuracy: InsightsSnapshot["accuracy"];
   ai: InsightsSnapshot["ai"];
 }) {
   return (
@@ -902,6 +957,7 @@ function FeedbackCard({
           </p>
         ) : null}
       </div>
+      <AccuracyBlock accuracy={accuracy} />
       <div className="flex flex-col gap-2">
         <h3 className="text-xs font-medium text-muted-foreground">Model calls</h3>
         {ai.calls === 0 ? (

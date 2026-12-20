@@ -6,6 +6,11 @@ import { SignInPrompt } from "@/components/auth/user-menu";
 import { InvestigationPanel } from "@/components/investigation/investigation-panel";
 import { AutoRefresh } from "@/components/repos/auto-refresh";
 import { NoticeBanner } from "@/components/repos/notice-banner";
+import { CommentProposalsCard } from "@/components/review/comment-proposals";
+import { FeedbackForm } from "@/components/review/feedback-form";
+import { IssueFields, type IssueLocation } from "@/components/review/issue-fields";
+import { PendingButton } from "@/components/review/pending-button";
+import { ReanalysisCard, ReviewActivityCard } from "@/components/review/review-panels";
 import { NotAvailable } from "@/components/triage/issues-panel";
 import { ToneBadge } from "@/components/triage/triage-badges";
 import { Badge } from "@/components/ui/badge";
@@ -27,12 +32,21 @@ import {
   formatSimilarity,
   triageNotice,
 } from "@/lib/triage-display";
+import { formatTimestamp, reviewNotice } from "@/lib/review-display";
+import { draftComment } from "@/server/actions/review";
 import { reviewSuggestion, triageIssue } from "@/server/actions/triage";
 import { getSignedInUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { findRepositoryForUser } from "@/server/github-app/installations";
 import { isInvestigationConfigured } from "@/server/investigation/runtime";
+import {
+  getInvestigationState,
+  getIssueReview,
+  userNames,
+} from "@/server/review/queries";
+import { isCommentPublishingConfigured } from "@/server/review/runtime";
 import { getIssueTriage, type SuggestionView } from "@/server/triage/queries";
+import { isTriageConfigured } from "@/server/triage/runtime";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -53,14 +67,15 @@ function List({ title, items }: { title: string; items: readonly string[] | null
 }
 
 function ReviewForm({
-  repositoryId,
-  number,
+  location,
   suggestion,
+  names,
 }: {
-  repositoryId: number;
-  number: number;
+  location: IssueLocation;
   suggestion: SuggestionView;
+  names: Record<string, string>;
 }) {
+  const { repositoryId, number } = location;
   const hidden = (
     <>
       <input type="hidden" name="repositoryId" value={repositoryId} />
@@ -75,16 +90,31 @@ function ReviewForm({
           tone={suggestion.review.decision === "confirmed" ? "warning" : "positive"}
         >
           {suggestion.review.decision === "confirmed"
-            ? "You confirmed: duplicate"
-            : "You rejected: not a duplicate"}
+            ? "Confirmed: duplicate"
+            : "Rejected: not a duplicate"}
         </ToneBadge>
+        <span className="text-muted-foreground">
+          by{" "}
+          {suggestion.review.reviewedByUserId
+            ? (names[suggestion.review.reviewedByUserId] ?? "someone")
+            : "someone"}{" "}
+          · {formatTimestamp(suggestion.review.updatedAt)}
+        </span>
         <form action={reviewSuggestion}>
           {hidden}
           <input type="hidden" name="action" value="cleared" />
-          <Button type="submit" size="xs" variant="ghost">
-            Undo
-          </Button>
+          <PendingButton variant="ghost">Undo</PendingButton>
         </form>
+        {suggestion.review.decision === "confirmed" ? (
+          <form action={draftComment}>
+            <IssueFields location={location} />
+            <input type="hidden" name="kind" value="duplicate_notice" />
+            <input type="hidden" name="sourceId" value={suggestion.id} />
+            <PendingButton pendingLabel="Drafting…">
+              Draft a duplicate comment
+            </PendingButton>
+          </form>
+        ) : null}
       </div>
     );
   }
@@ -93,29 +123,25 @@ function ReviewForm({
       <form action={reviewSuggestion}>
         {hidden}
         <input type="hidden" name="action" value="confirmed" />
-        <Button type="submit" size="xs" variant="outline">
-          Confirm duplicate
-        </Button>
+        <PendingButton>Approve: duplicate</PendingButton>
       </form>
       <form action={reviewSuggestion}>
         {hidden}
         <input type="hidden" name="action" value="rejected" />
-        <Button type="submit" size="xs" variant="ghost">
-          Not a duplicate
-        </Button>
+        <PendingButton variant="ghost">Reject: not a duplicate</PendingButton>
       </form>
     </div>
   );
 }
 
 function Suggestion({
-  repositoryId,
-  number,
+  location,
   suggestion,
+  names,
 }: {
-  repositoryId: number;
-  number: number;
+  location: IssueLocation;
   suggestion: SuggestionView;
+  names: Record<string, string>;
 }) {
   const verdict =
     VERDICT_DISPLAY[suggestion.verdict] ?? VERDICT_DISPLAY.insufficient_evidence!;
@@ -156,7 +182,7 @@ function Suggestion({
       <List title="Shared" items={suggestion.sharedSignals} />
       <List title="Differences" items={suggestion.differences} />
       <p className="text-xs text-muted-foreground">Found by: {found.join(" · ")}</p>
-      <ReviewForm repositoryId={repositoryId} number={number} suggestion={suggestion} />
+      <ReviewForm location={location} suggestion={suggestion} names={names} />
     </li>
   );
 }
@@ -197,10 +223,29 @@ export async function IssueDetailPanel({
   const visible = suggestions.filter((s) => s.verdict !== "not_related" || s.review);
   const hidden = suggestions.length - visible.length;
   const degraded = degradedNote(shown?.errorCode ?? null);
+  const location: IssueLocation = {
+    repositoryId: repo.id,
+    number: issue.number,
+    issueId: issue.id,
+  };
+  const [review, investigation] = await Promise.all([
+    getIssueReview(db, issue.id),
+    getInvestigationState(db, issue.id),
+  ]);
+  const reviewMessage = reviewNotice(query.review);
+  const now = new Date();
+  const names: Record<string, string> = {
+    ...(await userNames(
+      db,
+      suggestions.map((s) => s.review?.reviewedByUserId),
+    )),
+    ...review.names,
+  };
 
   return (
     <div className="flex flex-col gap-6">
       {notice ? <NoticeBanner notice={notice} /> : null}
+      {reviewMessage ? <NoticeBanner notice={reviewMessage} /> : null}
       {state.active ? <AutoRefresh /> : null}
 
       <Card>
@@ -242,10 +287,16 @@ export async function IssueDetailPanel({
         issue={{ id: issue.id, number: issue.number }}
         configured={isInvestigationConfigured()}
         query={query}
+        review={{
+          location,
+          userId: user.id,
+          feedback: review.feedback.filter((f) => f.targetType === "investigation"),
+          names,
+        }}
       />
 
       {shown ? (
-        <Card>
+        <Card id="classification" className="scroll-mt-20">
           <CardHeader>
             <CardTitle>Classification</CardTitle>
             <CardDescription>
@@ -282,12 +333,20 @@ export async function IssueDetailPanel({
               items={shown.errorMessages}
             />
             <List title="Missing information" items={shown.missingInformation} />
+            <FeedbackForm
+              location={location}
+              target="classification"
+              targetId={shown.id}
+              feedback={review.feedback.filter((f) => f.triageRunId === shown.id)}
+              userId={user.id}
+              names={names}
+            />
           </CardContent>
         </Card>
       ) : null}
 
       {shown ? (
-        <Card>
+        <Card id="duplicates" className="scroll-mt-20">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
               Possible duplicates
@@ -297,8 +356,9 @@ export async function IssueDetailPanel({
             </CardTitle>
             <CardDescription>
               Found by semantic and keyword search, then judged by Gemini. Similar wording
-              does not make two issues duplicates; confirm or reject each suggestion.
-              Decisions are kept in RepoLens and nothing is changed on GitHub.
+              does not make two issues duplicates; approve or reject each suggestion.
+              Decisions are kept in RepoLens; a confirmed duplicate can be turned into a
+              comment that you approve before it is posted.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -319,9 +379,9 @@ export async function IssueDetailPanel({
                 {visible.map((suggestion) => (
                   <Suggestion
                     key={suggestion.id}
-                    repositoryId={repo.id}
-                    number={issue.number}
+                    location={location}
                     suggestion={suggestion}
+                    names={names}
                   />
                 ))}
               </ul>
@@ -335,6 +395,32 @@ export async function IssueDetailPanel({
           </CardContent>
         </Card>
       ) : null}
+
+      <CommentProposalsCard
+        location={location}
+        proposals={review.proposals}
+        names={names}
+        sources={{
+          investigationId: investigation.latestCompletedId,
+          missingInformationRunId:
+            shown && shown.missingInformation && shown.missingInformation.length > 0
+              ? shown.id
+              : null,
+        }}
+        publishingConfigured={isCommentPublishingConfigured()}
+        now={now}
+      />
+
+      <ReanalysisCard
+        location={location}
+        requests={review.reanalysis}
+        names={names}
+        triageConfigured={isTriageConfigured()}
+        investigationConfigured={isInvestigationConfigured()}
+        active={{ triage: state.active, investigation: investigation.active }}
+      />
+
+      <ReviewActivityCard activity={review.activity} />
 
       {shown ? (
         <p className="text-xs text-muted-foreground">

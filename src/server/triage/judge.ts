@@ -244,8 +244,10 @@ export async function judgeCandidates(
   issue: JudgeIssue,
   candidates: readonly JudgeCandidate[],
   context: AiCallContext,
+  options: { skipCache?: boolean } = {},
 ) {
   return gateway.generateStructured({
+    ...(options.skipCache ? { skipCache: true } : {}),
     purpose: "judge_duplicates",
     model,
     promptVersion: DUPLICATE_PROMPT_VERSION,

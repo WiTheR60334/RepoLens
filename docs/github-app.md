@@ -43,18 +43,18 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App (o
 
 Repository permissions:
 
-| Permission    | Access          | Why                                                                                                                                                   |
-| ------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metadata      | Read (required) | Identify repositories, visibility and default branch                                                                                                  |
-| Contents      | Read            | Read source files for indexing (Stage 3)                                                                                                              |
-| Issues        | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 8). Every token RepoLens mints today is narrowed to read-only. |
-| Pull requests | Read            | Investigations (Stage 5) read pull requests and their changed files. Only the investigation token includes it; other tokens leave it out.             |
+| Permission    | Access          | Why                                                                                                                                                                                                                       |
+| ------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metadata      | Read (required) | Identify repositories, visibility and default branch                                                                                                                                                                      |
+| Contents      | Read            | Read source files for indexing (Stage 3)                                                                                                                                                                                  |
+| Issues        | Read and write  | Read issues. Write is used only to post a comment a person approved in RepoLens (Stage 7): that one token asks for `metadata: read, issues: write` and is narrowed to the one repository. Every other token is read-only. |
+| Pull requests | Read            | Investigations (Stage 5) read pull requests and their changed files. Only the investigation token includes it; other tokens leave it out.                                                                                 |
 
 Everything else stays **No access**: no checks, actions, administration, or account permissions (not even email; sign-in uses the separate OAuth App).
 
 ### Events
 
-Subscribe to **Issues**, **Push** and **Pull request**. Pull request deliveries are verified and recorded, then skipped until a later stage handles them. GitHub sends `installation` and `installation_repositories` to every GitHub App automatically; they cannot be subscribed to manually. Do not subscribe to Issue comment, so the App's own future comments never come back as new work.
+Subscribe to **Issues**, **Push** and **Pull request**. Pull request deliveries are verified and recorded, then skipped until a later stage handles them. GitHub sends `installation` and `installation_repositories` to every GitHub App automatically; they cannot be subscribed to manually. Do not subscribe to Issue comment, so the App's own comments never come back as new work.
 
 ### Credentials
 

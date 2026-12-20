@@ -93,8 +93,10 @@ export async function classifyIssue(
   model: string,
   issue: { title: string; body: string; labels: readonly string[] },
   context: AiCallContext,
+  options: { skipCache?: boolean } = {},
 ) {
   const result = await gateway.generateStructured({
+    ...(options.skipCache ? { skipCache: true } : {}),
     purpose: "classify",
     model,
     promptVersion: CLASSIFY_PROMPT_VERSION,

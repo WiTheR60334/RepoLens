@@ -52,10 +52,10 @@ export function getGitHubAppConfig(
 }
 
 /**
- * The repository permissions RepoLens needs, and the only ones it asks for
- * when it mints an installation token. The App registration additionally
- * grants Issues: write, reserved for posting comments a person approved
- * (Stage 8); no code path mints a write token yet.
+ * The repository permissions RepoLens needs to read, and the only ones it
+ * asks for when it mints an installation token for reading. The App
+ * registration additionally grants Issues: write, used only by
+ * COMMENT_TOKEN_PERMISSIONS below.
  */
 export const READ_ONLY_TOKEN_PERMISSIONS = {
   metadata: "read",
@@ -70,4 +70,16 @@ export const READ_ONLY_TOKEN_PERMISSIONS = {
 export const INVESTIGATION_TOKEN_PERMISSIONS = {
   ...READ_ONLY_TOKEN_PERMISSIONS,
   pull_requests: "read",
+} as const;
+
+/**
+ * Stage 7: posting a comment that a person approved. The only token with a
+ * write permission; it is minted per approval, narrowed to the one
+ * repository, and used for a single comment (plus a read of the issue's
+ * comments to check whether an earlier attempt already posted it). A unit
+ * test keeps "write" out of every other server file.
+ */
+export const COMMENT_TOKEN_PERMISSIONS = {
+  metadata: "read",
+  issues: "write",
 } as const;
