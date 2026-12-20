@@ -351,6 +351,36 @@ Also fixed: `tests/unit/public-demo.test.ts` failed on `main` from 19 Dec becaus
 - ~~Apply migration `0006_stage5_investigations` to Neon~~ Done on 19 Dec (production, development and preview).
 - Optionally set `GEMINI_INVESTIGATION_MODEL` to a larger model if the key is on a paid tier.
 
+### First real investigations (production, verified 20 Dec 2026)
+
+Checked against the `investigations` and `investigation_evidence` rows in Neon production. All runs are on `WiTheR60334/ESD`, code index at commit `90db6fb` (313 files in the tree, 307 indexed, 6 excluded by policy, tree not truncated, 388 chunks), model `gemini-3.5-flash-lite`, pipeline `investigate-v1+evidence-v1+chunks-1+citations-v1`.
+
+| Run        | Issue                                           | Sufficiency | Confidence (model → final) | Evidence     | Citations checked / removed | Gemini calls |
+| ---------- | ----------------------------------------------- | ----------- | -------------------------- | ------------ | --------------------------- | ------------ |
+| 1 (19 Dec) | #5 CORS preflight omits Content-Type            | sufficient  | high → medium              | 16 (4 cited) | 11 / 4                      | 1            |
+| 2 (20 Dec) | #4 Documentation typo in React lab instructions | partial     | low → low                  | 17 (5 cited) | 13 / 0                      | 2 (1 retry)  |
+| 3 (20 Dec) | #5 CORS preflight omits Content-Type            | sufficient  | high → high                | 16 (4 cited) | 9 / 0                       | 1            |
+
+Run 2 made a second Gemini call because the first returned `unavailable`.
+
+**Provenance.** In runs 2 and 3, every cited evidence ID exists in that run's evidence set. Every cited code excerpt matches a `code_chunks` row with the same path and line range at commit `90db6fb`. The cited commit `8e8f539` does modify README files in `js-lab1`, `js-lab2`, `react-lab3` and `react-lab4`, as the report says. In run 1, the model cited narrower line ranges than the excerpts it was shown (for example `cors.conf.js#L38-L40` inside the `#L1-L61` excerpt). The validator removed those 4 citations, as designed, and lowered the confidence from high to medium because more than a quarter of the citations were removed.
+
+**Finding 1: generic words outrank the right files (#4).** The keyword query was `documentation instructions lab react typo application contains correction correctly file incorrect itself needs path readme setup`. `ts_rank_cd` on an OR query rewards how often any term occurs, not how many different terms match or how rare they are. `react-lab3/tools/carry.js` matched 5 terms (13 occurrences, mostly `file`, `path`, `lab`, `react`) and scored 0.565. `react-lab3/README.md` matched 6 terms (9 occurrences) and scored 0.474. `react` occurs in 256 of 388 chunks and `lab` in 179, so they carry almost no signal. `typo`, `documentation` and `incorrect` occur nowhere in the code. This ranking is what the current lexical retrieval is expected to produce. The model ignored the unrelated files and cited only the React READMEs.
+
+**Finding 2: a reporter's claim was reported as a supported, high-confidence cause (#5).** ESD contains no Java or Spring code: 0 `.java` files, and no chunk contains `CorsConfigurationSource` or `setAllowedHeaders`. The indexing policy does not exclude `.java` files. The only source of the root cause is the issue body itself ("which sets `setAllowedHeaders(List.of("Authorization"))`"). The report cites only `ISSUE-5` for its hypothesis and its `CorsConfigurationSource` component, yet marks the hypothesis supported with high likelihood, gives high confidence, and states the cause as fact in its summary. The validator checks provenance (each citation is real), not grounding (whether the cited text independently establishes the claim). The current confidence caps do not cover a claim whose only support is the issue under investigation. The repository does establish the following:
+
+- The contract requires `Authorization, Content-Type` (`api-contract/openapi.yaml` lines 101-107).
+- Check X02 requires `content-type` in `Access-Control-Allow-Headers` (`api-contract/conformance/cors.conf.js` lines 22-24 and 38-39).
+- The mock sends both headers (`api-contract/mock/server.js` line 19).
+
+**Proposed fixes, within Stage 5 and without semantic code search (not started, awaiting review):**
+
+1. Weight keyword terms by rarity. Drop or down-weight terms present in most chunks of the repository, and rank by the number of distinct rare terms matched, not by raw occurrences.
+2. Count path words above body words. When the issue names documentation (`README`, `docs`), boost Markdown and docs files.
+3. Treat the issue under investigation and its comments as claims. A hypothesis or component whose only support is the target issue is marked unverified, and confidence is capped at medium. High confidence requires at least one cited code, commit or PR item that supports the top hypothesis.
+4. Add a limitation automatically when an identifier named in the issue (for example `CorsConfigurationSource`) occurs nowhere in the indexed repository, stating the commit and file count that were searched.
+5. Accept a narrower line range inside a shown excerpt as a citation of that excerpt, still requiring the lines to have been shown.
+
 ### Known limitations
 
 - Code retrieval is lexical (paths, identifiers, keywords). A symptom described only in prose, with no names, may miss the right file; semantic code search is Stage 6.
