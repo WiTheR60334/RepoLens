@@ -37,7 +37,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         title: "Insights",
         href: "/insights",
         icon: ChartColumnIcon,
-        plannedStage: 9,
       },
     ],
   },

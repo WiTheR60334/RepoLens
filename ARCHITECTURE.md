@@ -38,6 +38,7 @@ repolens/
 │  ├─ (app)/demo/page.tsx        # public repository demo
 │  ├─ (app)/repos/[repositoryId]/issues/          # issue list with triage results
 │  ├─ (app)/repos/[repositoryId]/issues/[number]/ # one issue: classification, duplicates, review
+│  ├─ (app)/insights/page.tsx    # engineering intelligence dashboard (Stage 6)
 │  ├─ api/health/route.ts        # GET /api/health
 │  ├─ api/auth/[...all]/         # Better Auth (sign-in callback, session, sign-out)
 │  ├─ api/github/                # install, installation-callback, authorize-callback
@@ -61,6 +62,7 @@ repolens/
 │  │  ├─ ai/                     # Gemini provider, error classification, gateway (budget, cache, call log)
 │  │  ├─ triage/                 # classify, embed, retrieve, fuse, judge, engine steps, sync, reviews
 │  │  ├─ investigation/          # query, chunking, code/issue/history retrieval, evidence, prompt, safety, citation validation, engine
+│  │  ├─ insights/               # reads the rows the dashboard is computed from, scoped to repositories
 │  │  │  └─ evaluation/          # dataset schema, metrics, evaluation harness
 │  │  └─ shared/                 # logger, log levels
 │  ├─ workflows/index-repository/ # "use workflow" function and its "use step" wrappers
@@ -73,7 +75,9 @@ repolens/
 │  │  ├─ dashboard/              # dashboard cards
 │  │  ├─ auth/ · repos/ · demo/  # server components for sign-in, /repos and /demo
 │  │  ├─ triage/                 # issue list, issue detail, review buttons
+│  │  ├─ insights/               # dashboard panel, charts, repository filter, error boundary
 │  └─ lib/                       # client-safe helpers, Zod contracts, nav config
+│     └─ insights/               # pure metric calculations, repository scope, formatting
 ├─ drizzle/                      # SQL migrations and drizzle-kit snapshots
 ├─ docs/github-app.md            # registering the OAuth App and GitHub App
 ├─ eval/                         # duplicate-detection dataset, runner and reports
@@ -188,7 +192,7 @@ The remaining tables in the approved design arrive with the stage that first use
 3. **gather**: build the query from the issue, its comments and the latest triage (paths and lines from stack traces, identifiers, `#N`, SHAs, keywords); retrieve related issues (Stage 4 hybrid retrieval plus referenced numbers), code (paths named in the issue, then `simple` full-text over identifiers, RRF), and GitHub history (timelines of the issue and of resolved related issues, history of the relevant files, recent commits and PRs, ranked by explicit signals in `history.ts`); store evidence with stable keys, within an 80,000-character budget.
 4. **analyze**: fence every item with a random per-prompt boundary, call Gemini for the structured report, run `validateReport` (every ID, path, line range, SHA, number and link checked against the stored evidence; uncited facts dropped; unsupported hypotheses marked; confidence capped by code), and save. With no evidence beyond the issue, no model is called and an "insufficient evidence" report is saved.
 
-**Code ranking (`evidence-v2`, `retrieve-code.ts`).** Paths named in the issue and keyword search are still fused with RRF (k = 60). Keyword search scores a chunk by the distinct query terms it contains, each weighted by its BM25-style inverse document frequency over the repository's chunks (`termIdf`). Repeated words add nothing, and a word found in most chunks counts for little. A term found in the chunk's path counts `PATH_TERM_WEIGHT` (2) times. When the issue's title, summary or components are about documentation (README, docs, typo, ...), README and Markdown files get `DOCS_BOOST` (1.5). This is still lexical; semantic code search is Stage 6.
+**Code ranking (`evidence-v2`, `retrieve-code.ts`).** Paths named in the issue and keyword search are still fused with RRF (k = 60). Keyword search scores a chunk by the distinct query terms it contains, each weighted by its BM25-style inverse document frequency over the repository's chunks (`termIdf`). Repeated words add nothing, and a word found in most chunks counts for little. A term found in the chunk's path counts `PATH_TERM_WEIGHT` (2) times. When the issue's title, summary or components are about documentation (README, docs, typo, ...), README and Markdown files get `DOCS_BOOST` (1.5). This is still lexical; semantic code search was called Stage 6 here and is now Stage 9 (see PROJECT_PLAN.md).
 
 **Missing references (`references.ts`).** The query keeps the specific names an issue relies on: file paths, identifiers written in code formatting, and identifier-like triage components (camelCase, PascalCase with two or more words, snake_case; plain words and prose names are left out). Each is looked up in the index: identifiers as whole lexemes in `code_chunks.search_vector`, paths in `repository_files`. Names not found are stored in `retrieval_stats.missingReferences` and shown to the model as RepoLens's own note. The report says they were "not found in the indexed repository", with the file count and commit, and never that they do not exist.
 
@@ -345,6 +349,23 @@ The workflow and lease mechanics are the same as indexing: the `issue_triage_run
 
 **Evaluation** (`eval/`, `src/server/triage/evaluation/`). `npm run eval:duplicates` seeds `eval/datasets/duplicates-v1.json` into the test database and runs the real engine steps issue by issue in creation order, so each issue is compared only with earlier ones. It reports pair precision, recall and F1 (strict: verdict `duplicate`; lenient: `duplicate` or `related`), retrieval recall@k, MRR, false positives on hard negatives and related pairs, a similarity-only threshold baseline, insufficient-evidence precision and recall, and classification accuracy. `EVAL_PROVIDER=offline` (default) uses a hashing embedder and word-overlap judge; `EVAL_PROVIDER=gemini` uses real models and needs `GEMINI_API_KEY`; it re-runs a step after a retryable provider error up to 5 times, as the workflow does. The report also gives a confusion matrix of pair label against verdict and every model call by outcome, error code and tokens. The manual "Duplicate detection eval" GitHub workflow runs both.
 
+## Engineering insights (Stage 6)
+
+```
+/insights?repo=<id|all>
+  └─ InsightsPanel (server component, inside Suspense and a catchError boundary)
+       ├─ listRepositoriesForUser() → resolveInsightsScope()   tracked repositories the user manages; anything else is "not available"
+       └─ getInsights(db, repositoryIds)
+            ├─ loadInsightsInput()   six read-only queries, all filtered by repository_id IN (scope)
+            └─ computeInsights()     pure functions in src/lib/insights/metrics.ts
+```
+
+**Sources.** Issues and their state, dates and numbers come from `issues`; category, components, error messages and duplicate finding from each issue's latest completed `issue_triage_runs` row (`DISTINCT ON (issue_id) … ORDER BY id DESC`); duplicate verdicts from that run's `duplicate_suggestions`; people's decisions from `duplicate_reviews` joined to the reviewed suggestion's verdict; reopens from processed `issues`/`reopened` rows in `webhook_deliveries` (joined to `repositories` by GitHub repository ID; the issue number is read from the stored payload); investigations from `investigations` (status, timings, sufficiency, confidence, `report.relevantFiles[*].path`, `validation.checked`/`removed`); model calls from `ai_calls` grouped by purpose and status in SQL.
+
+**Calculations.** Everything else is done by pure, unit-tested functions that take `now` as an argument: counts, category totals in a fixed order, union-find duplicate clusters (confirmed links plus unrejected "duplicate" verdicts), age buckets and medians, UTC weekly buckets, reopen rate, code areas (first two directory levels), recurring patterns (two or more distinct issues after folding case and whitespace), investigation activity, people-versus-model agreement, and model call rates. A rate with a zero denominator is `null` and shown as "–". Issue numbers are always paired with their repository, so the "all repositories" view never merges two repositories' `#7`.
+
+**Presentation.** `src/components/insights/` holds the server panel and small client chart components (no chart library). Colours are theme tokens in `app/globals.css`: `--chart-1..3` (blue, orange, aqua, checked for colour-blind separation on the light and dark surfaces), `--chart-ordinal-1..3` (one-hue ramp), `--chart-grid`, `--chart-axis`. Each chart has a tooltip on hover or focus and a "Show as table" view.
+
 ## Public repository demo (D3)
 
 `/demo?url=…` and `GET /api/demo/repository?url=…`. `parseRepositoryUrl()` (client-safe, `src/lib`) accepts `https://github.com/owner/repo` in its common forms (http, `www.`, `.git`, trailing slash, deeper paths, `github.com/owner/repo`, `owner/repo`) and refuses other hosts, ports, embedded credentials, SSH remotes, invalid owner or repository names and GitHub's reserved paths. `getPublicRepository()` then makes at most two requests: repository metadata, and one page of 30 open issues (pull requests filtered out). It refuses anything GitHub reports as non-public.
@@ -358,6 +379,8 @@ Requests use the signed-in user's own OAuth token (D3, 5,000 an hour) or, for vi
 | `unit`        | `npm test`                 | Stage 1 tests, plus: webhook signatures (GitHub's published test vector, tampering, wrong secret, malformed headers); webhook receiving (duplicate and concurrent duplicate deliveries, failed-then-redelivered, ping and unsupported events, private payloads not stored); install state (tampering, expiry, wrong purpose, wrong user, other browser); install flow (redirects, forged or missing state, inaccessible installation, account mismatch, token revoked); rate-limit classification; URL parsing; demo lookups against a fake GitHub (anonymous and user tokens, cache, rate limit, not public, not found); env groups; mode separation; indexing filters, extraction, diff, tree walk (truncated trees), step order, GitHub source over HTTP, status text, indexing env settings, workflow sandbox imports                                                                             |
 | `integration` | `npm run test:integration` | Stage 1 tests, plus against real Postgres: installation and repository events, out-of-order events, uninstall, suspension, duplicate and concurrent duplicate deliveries applied once, rollback of a failed handler and successful redelivery, abandoned-claim takeover, push and issues handling, private-repository privacy, the public-only CHECK, verified installation storage and idempotent re-run, per-user isolation, repository selection rules; indexing: full and incremental runs, the unchanged-twice proof, renames, extractor version, stricter policy, file limits, truncated trees, crash and resume under a new workflow, superseded and cancelled drivers, rate-limit pause and reserve, permanent and transient file failures, outage retry, empty repository, D1 purge, uninstall purge, one active run under concurrency, push trigger and follow-up, dispatch claim, catch-up |
 | `eval`        | `npm run eval:duplicates`  | Duplicate-detection evaluation on `eval/datasets/duplicates-v1.json` against `TEST_DATABASE_URL`; writes `eval/reports/*.{json,md}`. Offline by default, `EVAL_PROVIDER=gemini` for real models                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Stage 6 adds `insights-metrics.test.ts` and `insights-scope.test.ts` (every metric with boundaries and empty data, filter parsing and scoping) and `tests/integration/insights.test.ts` (every metric from real rows, and that a filtered or "all" view never includes another repository's rows).
 
 Stage 5 adds `investigation-*.test.ts` unit tests (stable IDs, query extraction, chunking, history scoring, prompt fencing, injection detection, citation validation, grounding and missing references) and `tests/integration/investigation*.test.ts`. `investigation-esd.test.ts` and `investigation-grounding.test.ts` replay the first production investigations of ESD #4 and #5 from `tests/helpers/esd-*.ts`: the #4 ranking before and after `evidence-v2` on a corpus with the production term statistics, and Gemini's real #5 answers through `citations-v2`.
 
