@@ -22,6 +22,8 @@ import {
   evidenceAnchor,
   investigationNotice,
   ISSUE_RELATIONSHIP_LABELS,
+  FACT_BASIS_SECTIONS,
+  hypothesisStatus,
   LIKELIHOOD_LABELS,
   SUFFICIENCY_DISPLAY,
 } from "@/lib/investigation-display";
@@ -207,17 +209,31 @@ export async function InvestigationPanel({
                 </p>
               ) : null}
 
-              {report.facts.length > 0 ? (
-                <Section title="Established from the evidence">
-                  <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-                    {report.facts.map((fact, i) => (
-                      <li key={i}>
-                        {fact.statement} <Cites ids={fact.evidenceIds} />
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              ) : null}
+              {FACT_BASIS_SECTIONS.map(({ basis, title }) => {
+                // Reports from citations-v1 have no basis: shown as before.
+                const facts = report.facts.filter(
+                  (fact) => (fact.basis ?? "repository") === basis,
+                );
+                if (facts.length === 0) return null;
+                return (
+                  <Section
+                    key={basis}
+                    title={
+                      report.facts.some((fact) => fact.basis)
+                        ? title
+                        : "Established from the evidence"
+                    }
+                  >
+                    <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+                      {facts.map((fact, i) => (
+                        <li key={i}>
+                          {fact.statement} <Cites ids={fact.evidenceIds} />
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                );
+              })}
 
               {report.components.length > 0 ? (
                 <Section title="Relevant components">
@@ -225,6 +241,21 @@ export async function InvestigationPanel({
                     {report.components.map((component, i) => (
                       <li key={i}>
                         <span className="font-medium">{component.name}</span>
+                        {component.notFoundInRepository ? (
+                          <>
+                            {" "}
+                            <ToneBadge tone="warning">
+                              Not found in the indexed repository
+                            </ToneBadge>
+                          </>
+                        ) : component.basis === "issue_report" ? (
+                          <>
+                            {" "}
+                            <Badge variant="outline" className="font-normal">
+                              Named in the issue
+                            </Badge>
+                          </>
+                        ) : null}
                         {component.reason ? ` — ${component.reason}` : ""}{" "}
                         <Cites ids={component.evidenceIds} />
                       </li>
@@ -249,11 +280,12 @@ export async function InvestigationPanel({
                           <Badge variant="outline" className="font-normal">
                             {LIKELIHOOD_LABELS[hypothesis.likelihood]}
                           </Badge>
-                          {!hypothesis.supported ? (
-                            <ToneBadge tone="warning">
-                              No verified supporting evidence
-                            </ToneBadge>
-                          ) : null}
+                          {(() => {
+                            const status = hypothesisStatus(hypothesis);
+                            return status ? (
+                              <ToneBadge tone={status.tone}>{status.label}</ToneBadge>
+                            ) : null;
+                          })()}
                         </div>
                         <p className="text-sm">{hypothesis.explanation}</p>
                         {hypothesis.supportingEvidenceIds.length > 0 ? (
@@ -382,6 +414,9 @@ export async function InvestigationPanel({
                     {validation.checked} citation{validation.checked === 1 ? "" : "s"} and
                     references checked against the evidence; {validation.removed} removed
                     or marked as unverified.
+                    {validation.narrowed
+                      ? ` ${validation.narrowed} cited a narrower line range inside an excerpt that was shown.`
+                      : ""}
                   </p>
                   {validation.issues.length > 0 ? (
                     <details>

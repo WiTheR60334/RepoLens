@@ -3,13 +3,16 @@ import "server-only";
 import type {
   CitationIssueKind,
   CitationValidation,
+  EvidenceBasis,
   EvidenceKind,
   EvidenceSufficiency,
   InvestigationReport,
+  MissingReference,
   ReportConfidence,
 } from "@/server/db/schema";
 
 import type { EvidenceItem } from "./evidence";
+import { missingReferenceLimitation, type IndexSummary } from "./references";
 import type { ModelReport } from "./report-schema";
 import { CITATION_VALIDATOR_VERSION } from "./versions";
 
@@ -25,6 +28,22 @@ import { CITATION_VALIDATOR_VERSION } from "./versions";
  * hypotheses without one are kept but marked unsupported. Confidence is
  * then adjusted by code for evidence sufficiency and what was removed.
  *
+ * citations-v2 adds:
+ *  - a citation of a narrower line range (FILE-a.ts#L12-L14) is accepted
+ *    when it lies wholly inside the lines of a code excerpt that was shown,
+ *    and is mapped to that excerpt's ID; "shown" means the numbered lines
+ *    actually in the excerpt, so lines cut off by truncation do not count;
+ *  - every fact, component and hypothesis gets a basis from the kinds of
+ *    its valid citations: repository (code, commit or PR), related issues,
+ *    or the issue report alone. The investigated issue and its comments
+ *    are the reporter's claims, not independent proof;
+ *  - a hypothesis is verified only when code, a commit or a PR supports it
+ *    and it names nothing the index lacks; confidence is capped at medium,
+ *    and "sufficient" evidence lowered to "partial", when the main
+ *    hypothesis is not verified;
+ *  - names from the issue that the index does not contain are reported as
+ *    "not found in the indexed repository", never as proven absent.
+ *
  * Pure function: no database, no model. Unit-tested in
  * tests/unit/investigation-validate.test.ts.
  */
@@ -35,6 +54,10 @@ export type ValidationContext = {
   targetNumber: number;
   /** Limitations known before the model ran (history unavailable, ...). */
   retrievalLimitations: readonly string[];
+  /** Names from the issue that the repository index does not contain. */
+  missingReferences?: readonly MissingReference[];
+  /** What was searched for those names, for the limitation text. */
+  index?: IndexSummary | null;
 };
 
 export type ValidationResult = {
@@ -67,6 +90,31 @@ export function cleanEvidenceId(raw: string): string {
     .replace(/[\]`"').,;:]+$/, "")
     .trim();
 }
+
+/**
+ * The lines of a code excerpt the model actually saw: the numbered lines in
+ * the excerpt ("12 | code"), which can end before the item's endLine when
+ * the excerpt was truncated.
+ */
+export function shownLines(item: EvidenceItem): { start: number; end: number } | null {
+  if (item.kind !== "code" || item.startLine === null || item.endLine === null) {
+    return null;
+  }
+  const numbers = [...item.excerpt.matchAll(/^ *(\d{1,7}) \| /gm)].map((m) =>
+    Number(m[1]),
+  );
+  if (numbers.length === 0) return { start: item.startLine, end: item.endLine };
+  return {
+    start: Math.max(item.startLine, Math.min(...numbers)),
+    end: Math.min(item.endLine, Math.max(...numbers)),
+  };
+}
+
+const FILE_ID = /^FILE-(.+)#L(\d{1,7})-L(\d{1,7})$/;
+
+type Resolution =
+  | { item: EvidenceItem; narrowed: boolean }
+  | { item: null; kind: CitationIssueKind; detail: string };
 
 type Index = {
   byKey: Map<string, EvidenceItem>;
@@ -106,6 +154,8 @@ class Checker {
   removed = 0;
   readonly cited = new Set<string>();
 
+  narrowed = 0;
+
   constructor(
     readonly index: Index,
     readonly targetNumber: number,
@@ -116,11 +166,14 @@ class Checker {
     this.removed++;
   }
 
-  /** Resolves one ID to an evidence item, or null. Accepts a longer commit SHA. */
-  resolve(raw: string): EvidenceItem | null {
+  /**
+   * Resolves one ID to an evidence item. Accepts a longer commit SHA, and a
+   * FILE ID for a narrower line range inside a code excerpt that was shown.
+   */
+  resolveDetailed(raw: string): Resolution {
     const id = cleanEvidenceId(raw);
     const exact = this.index.byKey.get(id);
-    if (exact) return exact;
+    if (exact) return { item: exact, narrowed: false };
     const commit = /^COMMIT-([0-9a-f]{7,40})$/i.exec(id);
     if (commit) {
       const sha = commit[1]!.toLowerCase();
@@ -129,9 +182,54 @@ class Checker {
           item.commitSha!.toLowerCase().startsWith(sha) ||
           sha.startsWith(item.commitSha!.toLowerCase().slice(0, 12)),
       );
-      if (matches.length === 1) return matches[0]!;
+      if (matches.length === 1) return { item: matches[0]!, narrowed: false };
     }
-    return null;
+    const file = FILE_ID.exec(id);
+    if (file) {
+      const path = file[1]!;
+      const from = Number(file[2]);
+      const to = Number(file[3]);
+      const sameFile = this.index.code.filter((item) => item.path === path);
+      if (sameFile.length === 0) {
+        return {
+          item: null,
+          kind: "unknown_evidence",
+          detail: `"${id}" is not in the evidence`,
+        };
+      }
+      if (from < 1 || to < from) {
+        return {
+          item: null,
+          kind: "invalid_line_range",
+          detail: `"${id}" has an invalid line range`,
+        };
+      }
+      const containing = sameFile.find((item) => {
+        const shown = shownLines(item);
+        return shown !== null && from >= shown.start && to <= shown.end;
+      });
+      if (containing) return { item: containing, narrowed: true };
+      return {
+        item: null,
+        kind: "line_range_outside_evidence",
+        detail: `"${id}" is outside the lines shown for ${path} (${sameFile
+          .map((item) => {
+            const shown = shownLines(item)!;
+            return `${shown.start}-${shown.end}`;
+          })
+          .join(", ")})`,
+      };
+    }
+    return {
+      item: null,
+      kind: "unknown_evidence",
+      detail: `"${id}" is not in the evidence`,
+    };
+  }
+
+  /** Resolves one ID to an evidence item, or null. */
+  resolve(raw: string): EvidenceItem | null {
+    return this.resolveDetailed(raw).item;
   }
 
   /** Validates a list of IDs; returns the valid, de-duplicated keys. */
@@ -143,15 +241,12 @@ class Checker {
     const out: string[] = [];
     for (const id of raw) {
       this.checked++;
-      const item = this.resolve(id);
-      if (!item) {
-        this.flag(
-          location,
-          "unknown_evidence",
-          `"${cleanEvidenceId(id)}" is not in the evidence`,
-        );
+      const resolved = this.resolveDetailed(id);
+      if (!resolved.item) {
+        this.flag(location, resolved.kind, resolved.detail);
         continue;
       }
+      const item = resolved.item;
       if (allowed && !allowed.includes(item.kind)) {
         this.flag(
           location,
@@ -162,6 +257,7 @@ class Checker {
       }
       if (out.includes(item.key)) continue;
       this.valid++;
+      if (resolved.narrowed) this.narrowed++;
       out.push(item.key);
       this.cited.add(item.key);
     }
@@ -193,13 +289,14 @@ class Checker {
       /\b(?:ISSUE|COMMENT|COMMIT|PR)-[0-9A-Za-z]+\b|\bFILE-[^\s,;)\]]+#L\d+-L\d+/g,
       (id) => {
         this.checked++;
-        const item = this.resolve(id);
-        if (item) {
+        const resolved = this.resolveDetailed(id);
+        if (resolved.item) {
           this.valid++;
-          this.cited.add(item.key);
+          if (resolved.narrowed) this.narrowed++;
+          this.cited.add(resolved.item.key);
           return park(id);
         }
-        this.flag(location, "unknown_evidence", `"${id}" in text is not in the evidence`);
+        this.flag(location, resolved.kind, `${resolved.detail} (in text)`);
         return UNVERIFIED_MARKERS.evidence;
       },
     );
@@ -270,9 +367,10 @@ class Checker {
         }
         const from = Number(start);
         const to = Number(l2 ?? l4 ?? start);
-        const inCode = codeItems.some(
-          (item) => from >= item.startLine! && to <= item.endLine! && from <= to,
-        );
+        const inCode = codeItems.some((item) => {
+          const shown = shownLines(item);
+          return shown !== null && from >= shown.start && to <= shown.end && from <= to;
+        });
         if (inCode || this.index.corpus.includes(mention.trim())) {
           this.valid++;
           return mention;
@@ -289,6 +387,20 @@ class Checker {
   }
 }
 
+/** Citation kinds that are independent of what the reporter says. */
+const INDEPENDENT_KINDS: ReadonlySet<EvidenceKind> = new Set([
+  "code",
+  "commit",
+  "pull_request",
+]);
+
+/** True when text mentions a name as a whole word (paths as a substring). */
+function mentions(text: string, name: string): boolean {
+  if (name.includes("/")) return text.includes(name);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\w$])${escaped}($|[^\\w$])`, "i").test(text);
+}
+
 const CODE_FILE =
   /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|cpp|cc|c|h|hpp|swift|scala|vue|svelte|sql|sh|ya?ml|toml|json|md)$/i;
 
@@ -299,6 +411,23 @@ export function validateReport(
   const index = buildIndex(context.evidence);
   const check = new Checker(index, context.targetNumber);
   const targetKey = `ISSUE-${context.targetNumber}`;
+  const missing = context.missingReferences ?? [];
+
+  /** Basis of a set of valid citation keys; see EvidenceBasis. */
+  const basisOf = (keys: readonly string[]): EvidenceBasis => {
+    const items = keys.flatMap((key) => {
+      const item = index.byKey.get(key);
+      return item ? [item] : [];
+    });
+    if (items.some((item) => INDEPENDENT_KINDS.has(item.kind))) return "repository";
+    if (items.some((item) => item.kind === "issue" && item.key !== targetKey)) {
+      return "related_issues";
+    }
+    return "issue_report";
+  };
+  /** Missing names that a piece of text mentions. */
+  const missingIn = (text: string): string[] =>
+    missing.filter((ref) => mentions(text, ref.value)).map((ref) => ref.value);
 
   const components = output.components.flatMap((component, i) => {
     const location = `components[${i}]`;
@@ -311,11 +440,14 @@ export function validateReport(
       );
       return [];
     }
+    const notFound = missingIn(component.name).length > 0;
     return [
       {
         name: check.text(component.name, location),
         reason: check.text(component.reason, location),
         evidenceIds,
+        basis: basisOf(evidenceIds),
+        ...(notFound ? { notFoundInRepository: true } : {}),
       },
     ];
   });
@@ -327,7 +459,13 @@ export function validateReport(
       check.flag(location, "uncited_fact", "a fact without a valid citation was removed");
       return [];
     }
-    return [{ statement: check.text(fact.statement, location), evidenceIds }];
+    return [
+      {
+        statement: check.text(fact.statement, location),
+        evidenceIds,
+        basis: basisOf(evidenceIds),
+      },
+    ];
   });
 
   const hypotheses = output.hypotheses.map((hypothesis, i) => {
@@ -341,6 +479,10 @@ export function validateReport(
     if (!supported) {
       check.flag(location, "unsupported_hypothesis", "no supporting citation survived");
     }
+    const support = supported ? basisOf(supportingEvidenceIds) : ("none" as const);
+    const unverifiedReferences = missingIn(
+      `${hypothesis.title}\n${hypothesis.explanation}`,
+    );
     return {
       title: check.text(hypothesis.title, location),
       explanation: check.text(hypothesis.explanation, location),
@@ -349,6 +491,9 @@ export function validateReport(
       contradictingEvidenceIds,
       verification: check.text(hypothesis.how_to_verify, location),
       supported,
+      support,
+      verified: support === "repository" && unverifiedReferences.length === 0,
+      unverifiedReferences,
     };
   });
 
@@ -373,20 +518,23 @@ export function validateReport(
       );
       return [];
     }
+    const contains = (item: EvidenceItem) => {
+      const shown = shownLines(item);
+      return shown !== null && start >= shown.start && end <= shown.end;
+    };
     const containing =
-      cited &&
-      cited.kind === "code" &&
-      cited.path === path &&
-      start >= cited.startLine! &&
-      end <= cited.endLine!
+      cited && cited.kind === "code" && cited.path === path && contains(cited)
         ? cited
-        : sameFile.find((item) => start >= item.startLine! && end <= item.endLine!);
+        : sameFile.find(contains);
     if (!containing) {
       check.flag(
         location,
         "line_range_outside_evidence",
         `${path} lines ${start}-${end} are outside the excerpts shown (${sameFile
-          .map((item) => `${item.startLine}-${item.endLine}`)
+          .map((item) => {
+            const shown = shownLines(item)!;
+            return `${shown.start}-${shown.end}`;
+          })
           .join(", ")})`,
       );
       return [];
@@ -498,10 +646,42 @@ export function validateReport(
         )}) contained text that looks like instructions to an AI. It was treated as data and not followed.`,
     );
   }
+  const missingNote = missingReferenceLimitation(missing, context.index ?? null);
+  if (missingNote) limitations.push(missingNote);
+  for (const hypothesis of hypotheses) {
+    if (!hypothesis.supported || hypothesis.verified) continue;
+    const reasons = [
+      ...(hypothesis.support === "issue_report"
+        ? ["it rests only on the issue report"]
+        : hypothesis.support === "related_issues"
+          ? ["it rests on issue reports, with no supporting code, commit or pull request"]
+          : []),
+      ...(hypothesis.unverifiedReferences.length > 0
+        ? [
+            `it names ${hypothesis.unverifiedReferences.map((name) => `"${name}"`).join(", ")}, which ${hypothesis.unverifiedReferences.length > 1 ? "were" : "was"} not found in the indexed repository`,
+          ]
+        : []),
+    ];
+    limitations.push(
+      `Hypothesis "${hypothesis.title}" is unverified: ${reasons.join(", and ")}.`,
+    );
+  }
   if (check.removed > 0) {
     limitations.push(
       `RepoLens removed or marked ${check.removed} citation${check.removed === 1 ? "" : "s"} or claim${check.removed === 1 ? "" : "s"} that could not be verified against the evidence.`,
     );
+  }
+
+  // The main hypothesis: the most likely supported one, first on ties.
+  const main = hypotheses
+    .filter((h) => h.supported)
+    .sort(
+      (a, b) =>
+        CONFIDENCE_LEVELS.indexOf(b.likelihood) - CONFIDENCE_LEVELS.indexOf(a.likelihood),
+    )[0];
+  const mainVerified = main?.verified === true;
+  if (evidenceSufficiency === "sufficient" && !mainVerified) {
+    evidenceSufficiency = "partial";
   }
 
   let confidence = output.confidence;
@@ -510,6 +690,13 @@ export function validateReport(
   if (!hypotheses.some((h) => h.supported) && facts.length === 0) confidence = "low";
   if (check.checked > 0 && check.removed / check.checked > 0.25)
     confidence = lower(confidence);
+  if (!mainVerified && CONFIDENCE_LEVELS.indexOf(output.confidence) > 1) {
+    limitations.push(
+      main
+        ? `Confidence is capped at medium: the main hypothesis ("${main.title}") has no independent support from code, commits or pull requests${main.unverifiedReferences.length > 0 ? " in the indexed repository" : ""}.`
+        : "Confidence is capped at medium: no root-cause hypothesis is supported by code, commits or pull requests.",
+    );
+  }
 
   return {
     report: {
@@ -526,12 +713,14 @@ export function validateReport(
       confidence,
       modelConfidence: output.confidence,
       limitations: [...new Set(limitations)],
+      missingReferences: [...missing],
     },
     validation: {
       validatorVersion: CITATION_VALIDATOR_VERSION,
       checked: check.checked,
       valid: check.valid,
       removed: check.removed,
+      narrowed: check.narrowed,
       issues: check.issues.slice(0, 100),
     },
     citedKeys: check.cited,
@@ -575,13 +764,21 @@ export function insufficientEvidenceReport(
       limitations: [
         "No model was called: there was no evidence to reason about beyond the issue text.",
         ...context.retrievalLimitations,
+        ...[
+          missingReferenceLimitation(
+            context.missingReferences ?? [],
+            context.index ?? null,
+          ),
+        ].filter((note): note is string => note !== null),
       ],
+      missingReferences: [...(context.missingReferences ?? [])],
     },
     validation: {
       validatorVersion: CITATION_VALIDATOR_VERSION,
       checked: 0,
       valid: 0,
       removed: 0,
+      narrowed: 0,
       issues: [],
     },
     citedKeys: new Set([`ISSUE-${context.targetNumber}`]),

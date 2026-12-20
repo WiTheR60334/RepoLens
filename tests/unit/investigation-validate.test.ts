@@ -84,7 +84,7 @@ describe("validateReport: incorrect citations", () => {
       context(),
     );
     expect(report.facts).toEqual([
-      { statement: "Real fact.", evidenceIds: ["ISSUE-42"] },
+      { statement: "Real fact.", evidenceIds: ["ISSUE-42"], basis: "issue_report" },
     ]);
     expect(validation.issues).toEqual(
       expect.arrayContaining([

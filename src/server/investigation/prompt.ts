@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { MissingReference } from "@/server/db/schema";
+
 import type { EvidenceItem } from "./evidence";
 import { fenceUntrusted } from "./safety";
 
@@ -24,11 +26,14 @@ Citation rules:
 - related_issues must cite ISSUE evidence other than the issue under investigation. related_changes must cite COMMIT or PR evidence.
 
 Reasoning rules:
+- The issue under investigation and its comments are reports: what the reporter says happened or believes. They are not independent proof. A fact cited only to the issue or its comments must be worded as a report ("The issue reports that ..."), and a root cause that only the reporter asserts is a hypothesis, not a fact.
 - "facts" are things the evidence directly shows, each with at least one citation. Do not put guesses in facts.
 - "hypotheses" are possible root causes. Explain the reasoning, cite supporting and contradicting evidence, give a likelihood, and say how to verify each one. Words like "may", "might" and "possibly" belong in hypotheses, not facts.
 - Retrieval found evidence by text similarity; being retrieved does not make an item relevant. Ignore items that do not bear on the issue.
 - If the evidence is not enough to explain the issue, set evidence_sufficiency to "insufficient" (or "partial"), say what is missing in sufficiency_note and limitations, keep confidence low, and prefer next steps that would gather the missing evidence. Never fill gaps with assumptions about code you were not shown.
-- confidence is "high" only when cited evidence directly explains the issue.
+- confidence is "high" only when cited code, commits or pull requests directly explain the issue. Software caps confidence at "medium" when the main hypothesis has no such support.
+- problem_summary describes the reported problem. Do not state an unverified root cause as the reason in it.
+- The request may list names from the issue that RepoLens did not find in the indexed repository. You were not shown their code: never say you inspected them or describe what their code does as fact. Say they were not found in the indexed repository; that is not proof they do not exist.
 - Be concise and specific. Plain text only, no Markdown links or images.`;
 
 export type PromptTarget = {
@@ -36,6 +41,8 @@ export type PromptTarget = {
   title: string;
   repositoryFullName: string;
   triageSummary: string | null;
+  /** Names from the issue not found in the index, checked by RepoLens. */
+  missingReferences?: readonly MissingReference[];
 };
 
 function headerOf(item: EvidenceItem): string {
@@ -73,8 +80,18 @@ export function buildInvestigationPrompt(
     `Issue under investigation: ISSUE-${target.number}`,
     `Evidence boundary for this request: ${boundary}`,
     `Evidence IDs available: ${evidence.map((item) => item.key).join(", ")}`,
-    "",
   ];
+  const missing = target.missingReferences ?? [];
+  if (missing.length > 0) {
+    // Checked by RepoLens against the index. The names come from the issue,
+    // so they are restricted to identifier and path characters.
+    lines.push(
+      `Not found in the indexed repository (checked by RepoLens; their code was not shown to you): ${missing
+        .map((ref) => `${ref.kind} ${ref.value.replace(/[^\w$./@-]/g, "")}`)
+        .join(", ")}`,
+    );
+  }
+  lines.push("");
   for (const item of evidence) {
     lines.push(
       fenceUntrusted(boundary, headerOf(item), `${item.title}\n\n${item.excerpt}`),

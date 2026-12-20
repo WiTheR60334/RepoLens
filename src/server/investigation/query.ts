@@ -30,13 +30,21 @@ export type InvestigationQuery = {
   shaMentions: string[];
   /** Words for keyword search over issues, code, commits and pull requests. */
   keywords: string[];
+  /**
+   * Specific names the issue relies on (file paths, code identifiers in code
+   * formatting or triage components), checked against the index so the
+   * report can say when one is not found.
+   */
+  namedReferences: NamedReference[];
 };
+
+export type NamedReference = { kind: "path" | "identifier"; value: string };
 
 const CODE_EXTENSIONS =
   "ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|rb|php|cs|cpp|cc|c|h|hpp|swift|scala|ex|exs|erl|clj|vue|svelte|sql|sh|yaml|yml|toml|json|md|css|scss|html|proto|gradle|tf|lua|dart|m|mm|r|jl|zig|elm|hs|ml";
 
 const PATH_WITH_LINE = new RegExp(
-  `(?:^|[\\s("'\`\\[=@])((?:\\.{0,2}/)?(?:[\\w@.-]+/)*[\\w@.-]+\\.(?:${CODE_EXTENSIONS}))(?::(\\d{1,6})(?::\\d{1,5})?|#L(\\d{1,6})|,? line (\\d{1,6}))?`,
+  `(?:^|[\\s("'\`\\[=@])((?:\\.{0,2}/)?(?:[\\w@.-]+/)*[\\w@.-]+\\.(?:${CODE_EXTENSIONS})(?![\\w-]))(?::(\\d{1,6})(?::\\d{1,5})?|#L(\\d{1,6})|,? line (\\d{1,6}))?`,
   "gi",
 );
 /** Links to files on GitHub: .../blob/<ref>/<path>#L12 */
@@ -90,6 +98,59 @@ export function extractIdentifiers(text: string, limit = 30): string[] {
     }
   }
   return [...out];
+}
+
+/**
+ * True for identifiers specific enough that not finding them in the code
+ * means something: camelCase or PascalCase with two or more words, or
+ * snake_case. Plain words ("Authorization", "cache") are not checked.
+ */
+export function isSpecificIdentifier(value: string): boolean {
+  if (value.length < 5 || value.length > 80) return false;
+  if (!/^[A-Za-z_$][\w$]*$/.test(value)) return false;
+  return (
+    /[a-z0-9][A-Z]/.test(value) || (/[a-z]_[a-z]/i.test(value) && !/^_|_$/.test(value))
+  );
+}
+
+const INLINE_CODE = /`([^`\n]{1,200})`/g;
+
+/**
+ * Named references to check against the index: file paths mentioned in the
+ * issue, and specific identifiers written in code formatting (`...`) or
+ * named as triage components. Prose words are left out on purpose: a
+ * product name in a title is not a reference into the code.
+ */
+export function extractNamedReferences(
+  input: {
+    texts: readonly string[];
+    components: readonly string[];
+    pathMentions: readonly PathMention[];
+  },
+  limit = 12,
+): NamedReference[] {
+  const out = new Map<string, NamedReference>();
+  const add = (kind: NamedReference["kind"], value: string) => {
+    const key = `${kind}:${value.toLowerCase()}`;
+    if (out.size < limit && !out.has(key)) out.set(key, { kind, value });
+  };
+  for (const mention of input.pathMentions) {
+    if (mention.path.includes("/") || /\.[a-z]{1,10}$/i.test(mention.path)) {
+      add("path", mention.path);
+    }
+  }
+  for (const component of input.components) {
+    const value = component.trim();
+    if (isSpecificIdentifier(value)) add("identifier", value);
+  }
+  for (const text of input.texts) {
+    for (const span of text.matchAll(INLINE_CODE)) {
+      for (const token of span[1]!.match(/[A-Za-z_$][\w$]*/g) ?? []) {
+        if (isSpecificIdentifier(token)) add("identifier", token);
+      }
+    }
+  }
+  return [...out.values()];
 }
 
 export function extractIssueRefs(text: string, self: number): number[] {
@@ -147,6 +208,7 @@ export function buildInvestigationQuery(input: {
     ]),
   ].slice(0, 8);
   const identifiers = extractIdentifiers(allText);
+  const pathMentions = extractPathMentions(allText);
   const components = input.triage?.components ?? [];
   const symptoms = input.triage?.symptoms ?? [];
   // Title, extracted fields and identifiers count twice, so they lead.
@@ -170,10 +232,15 @@ export function buildInvestigationQuery(input: {
     symptoms,
     components,
     errorMessages,
-    pathMentions: extractPathMentions(allText),
+    pathMentions,
     identifiers,
     issueRefs: extractIssueRefs(allText, input.number),
     shaMentions: extractShaMentions(allText),
     keywords: keywordsOf([...focused, input.body]),
+    namedReferences: extractNamedReferences({
+      texts: [input.body, ...input.comments],
+      components,
+      pathMentions,
+    }),
   };
 }
