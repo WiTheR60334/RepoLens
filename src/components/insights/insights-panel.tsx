@@ -687,7 +687,7 @@ function PatternsCard({
   return (
     <Section
       title="Recurring problem patterns"
-      description="Components, error messages and code areas shared by two or more issues (exact match, ignoring case). “Came back” means an issue with the pattern was opened after another one was closed."
+      description="Components, error messages and code areas shared by two or more issues. Similar wordings are grouped by rule, not by AI: the same words in any order or form (“MatrixCells”, “matrix cell”), a name inside a longer one (“React matrix cell”), or error messages that differ only in numbers, IDs and quoted values. Code areas match exactly. “Came back” means an issue with the pattern was opened after another one was closed."
     >
       {patterns.length === 0 ? (
         <Empty>
@@ -731,6 +731,14 @@ function PatternsCard({
                       <Badge variant="outline" className="ml-2 font-normal">
                         Came back
                       </Badge>
+                    ) : null}
+                    {p.variants.length > 0 ? (
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        Also written as: {p.variants.slice(0, 4).join(" · ")}
+                        {p.variants.length > 4
+                          ? ` and ${p.variants.length - 4} more`
+                          : ""}
+                      </span>
                     ) : null}
                   </td>
                   <td className="border-b border-border/50 py-2 pr-3 text-muted-foreground">

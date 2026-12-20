@@ -651,6 +651,8 @@ export type PatternKind = "component" | "error_message" | "code_area";
 export type RecurringPattern = {
   kind: PatternKind;
   label: string;
+  /** Other wordings grouped under the label (similar-wording grouping). */
+  variants: string[];
   issues: number;
   openIssues: number;
   issueRefs: IssueRef[];
@@ -660,10 +662,76 @@ export type RecurringPattern = {
   recurredAfterClose: boolean;
 };
 
+/** Words that carry no meaning in a component name. */
+const PATTERN_STOP_WORDS = new Set(
+  "a an and the of for in on to with by at from or is are be its this that".split(" "),
+);
+
+/**
+ * The words of a component name, for similar-wording grouping: camelCase and
+ * punctuation split, lower case, stop words dropped, a plural "s" removed
+ * ("MatrixCells" → matrix, cell).
+ */
+export function componentTerms(label: string): string[] {
+  const words =
+    label
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? [];
+  const terms = words
+    .filter((word) => !PATTERN_STOP_WORDS.has(word))
+    .map((word) =>
+      word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
+        ? word.slice(0, -1)
+        : word,
+    );
+  return [...new Set(terms)].sort();
+}
+
+/**
+ * An error message with its variable parts replaced: numbers, hex IDs and
+ * quoted values. "Timeout after 3000ms" and "Timeout after 5000 ms" become
+ * the same template; the words around them must still match exactly.
+ */
+export function errorTemplate(message: string): string {
+  return normalizeLabel(
+    message
+      .replace(/(["'`]).*?\1/g, "<value>")
+      .replace(/\b0x[0-9a-f]+\b|\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/gi, "<id>")
+      .replace(/\b\d+(?:\.\d+)?(?:\s*(?:ms|s|kb|mb|gb)\b|%)?/gi, "<n>"),
+  );
+}
+
+/**
+ * Whether two labels of the same kind name the same thing. Explainable rules
+ * only, no model:
+ *  - components: the same words after splitting and plurals, or all words
+ *    of one (at least two) inside the other ("matrix cell" and "React matrix
+ *    cell"). A single word never absorbs a longer name ("cell" stays apart
+ *    from "matrix cell");
+ *  - error messages: the same template once numbers, IDs and quoted values
+ *    are replaced;
+ *  - code areas: exact paths.
+ */
+export function similarLabels(kind: PatternKind, a: string, b: string): boolean {
+  if (normalizeLabel(a) === normalizeLabel(b)) return true;
+  if (kind === "code_area") return false;
+  if (kind === "error_message") return errorTemplate(a) === errorTemplate(b);
+  const ta = componentTerms(a);
+  const tb = componentTerms(b);
+  if (ta.length === 0 || tb.length === 0) return false;
+  const [small, large] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  if (small.length === large.length) return small.every((term, i) => term === large[i]);
+  return small.length >= 2 && small.every((term) => large.includes(term));
+}
+
 /**
  * Components, error messages and code areas that two or more distinct
- * issues share, after normalising case and whitespace. Exact matches only:
- * "matrix cell" and "React matrix cell" are different patterns.
+ * issues share. Labels are grouped when similarLabels says they name the
+ * same thing (connected groups, so "matrix cell", "React matrix cell" and
+ * "MatrixCells" form one pattern); the pattern shows the wording most issues
+ * used and lists the others as variants.
  */
 export function recurringPatterns(
   issues: readonly IssueFact[],
@@ -685,39 +753,68 @@ export function recurringPatterns(
   ];
   const patterns: RecurringPattern[] = [];
   for (const [kind, labelsOf] of sources) {
-    const groups = new Map<string, { label: string; ids: Set<number> }>();
+    // Distinct wordings (after case and whitespace), oldest issue first.
+    const wordings = new Map<string, { label: string; ids: Set<number> }>();
     for (const issue of byCreation(issues)) {
       for (const raw of labelsOf(issue)) {
         const key = normalizeLabel(raw);
         if (key === "") continue;
-        const group = groups.get(key) ?? {
+        const wording = wordings.get(key) ?? {
           label: raw.trim().replace(/\s+/g, " "),
           ids: new Set(),
         };
-        group.ids.add(issue.id);
-        groups.set(key, group);
+        wording.ids.add(issue.id);
+        wordings.set(key, wording);
       }
     }
-    for (const group of groups.values()) {
-      if (group.ids.size < minIssues) continue;
-      const members = [...group.ids]
+    // Union-find over wordings that name the same thing.
+    const list = [...wordings.values()];
+    const parent = list.map((_, i) => i);
+    const find = (i: number): number => {
+      while (parent[i] !== i) {
+        parent[i] = parent[parent[i]!]!;
+        i = parent[i]!;
+      }
+      return i;
+    };
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (similarLabels(kind, list[i]!.label, list[j]!.label)) {
+          parent[find(j)] = find(i);
+        }
+      }
+    }
+    const groups = new Map<number, (typeof list)[number][]>();
+    list.forEach((wording, i) => {
+      const root = find(i);
+      groups.set(root, [...(groups.get(root) ?? []), wording]);
+    });
+    for (const members of groups.values()) {
+      const ids = new Set(members.flatMap((wording) => [...wording.ids]));
+      if (ids.size < minIssues) continue;
+      // The wording most issues used; ties go to the first written.
+      const main = members.reduce((best, wording) =>
+        wording.ids.size > best.ids.size ? wording : best,
+      );
+      const issuesOf = [...ids]
         .map((id) => byId.get(id)!)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-      const recurredAfterClose = members.some(
+      const recurredAfterClose = issuesOf.some(
         (closed) =>
           closed.closedAt !== null &&
-          members.some(
+          issuesOf.some(
             (later) => later.id !== closed.id && later.createdAt > closed.closedAt!,
           ),
       );
       patterns.push({
         kind,
-        label: group.label,
-        issues: members.length,
-        openIssues: members.filter((issue) => issue.state === "open").length,
-        issueRefs: issueRefs(members),
-        firstSeen: members[0]!.createdAt.toISOString(),
-        lastSeen: members[members.length - 1]!.createdAt.toISOString(),
+        label: main.label,
+        variants: members.filter((wording) => wording !== main).map((w) => w.label),
+        issues: issuesOf.length,
+        openIssues: issuesOf.filter((issue) => issue.state === "open").length,
+        issueRefs: issueRefs(issuesOf),
+        firstSeen: issuesOf[0]!.createdAt.toISOString(),
+        lastSeen: issuesOf[issuesOf.length - 1]!.createdAt.toISOString(),
         recurredAfterClose,
       });
     }

@@ -20,6 +20,9 @@ import {
   normalizeLabel,
   rate,
   recurringPatterns,
+  similarLabels,
+  componentTerms,
+  errorTemplate,
   reopenTrend,
   startOfUtcWeek,
   weekStarts,
@@ -483,15 +486,76 @@ describe("areas and recurring patterns", () => {
     expect(patterns[1]!.openIssues).toBe(1);
   });
 
-  it("does not call near matches recurring", () => {
+  it("groups similar wordings of a component and lists the variants", () => {
     const patterns = recurringPatterns(
       [
-        issue({ components: ["React number matrix", "matrix cell"] }),
-        issue({ components: ["React matrix cell", "click handler"] }),
+        issue({ id: 1, number: 1, createdAt: daysAgo(9), components: ["matrix cell"] }),
+        issue({
+          id: 2,
+          number: 2,
+          createdAt: daysAgo(8),
+          components: ["React matrix cell"],
+        }),
+        issue({ id: 3, number: 3, createdAt: daysAgo(7), components: ["MatrixCells"] }),
+        issue({ id: 4, number: 4, createdAt: daysAgo(6), components: ["matrix cell"] }),
+      ],
+      [],
+    );
+    expect(patterns).toHaveLength(1);
+    expect(patterns[0]).toMatchObject({
+      kind: "component",
+      // The wording most issues used.
+      label: "matrix cell",
+      variants: ["React matrix cell", "MatrixCells"],
+      issues: 4,
+    });
+  });
+
+  it("groups error messages that differ only in numbers, IDs and quoted values", () => {
+    const patterns = recurringPatterns(
+      [
+        issue({ id: 1, number: 1, errorMessages: ["Timeout after 3000ms on 'GET /a'"] }),
+        issue({
+          id: 2,
+          number: 2,
+          errorMessages: ["Timeout after 5000 ms on 'POST /b'"],
+        }),
+        issue({ id: 3, number: 3, errorMessages: ["Timeout after 30 seconds"] }),
+      ],
+      [],
+    );
+    expect(patterns).toEqual([
+      expect.objectContaining({
+        kind: "error_message",
+        label: "Timeout after 3000ms on 'GET /a'",
+        variants: ["Timeout after 5000 ms on 'POST /b'"],
+        issues: 2,
+      }),
+    ]);
+  });
+
+  it("does not group names that only overlap, or a single word into a longer name", () => {
+    const patterns = recurringPatterns(
+      [
+        issue({ components: ["React number matrix", "cell", "click handler"] }),
+        issue({ components: ["React matrix cell", "keyboard handler"] }),
       ],
       [],
     );
     expect(patterns).toEqual([]);
+  });
+
+  it("keeps code areas exact", () => {
+    expect(similarLabels("code_area", "src/ui", "src/ui/components")).toBe(false);
+    expect(similarLabels("component", "CORS config", "cors-configs")).toBe(true);
+    expect(componentTerms("The MatrixCells of the grid")).toEqual([
+      "cell",
+      "grid",
+      "matrix",
+    ]);
+    expect(errorTemplate('Cannot read "id" of undefined at 0x1f2e')).toBe(
+      "cannot read <value> of undefined at <id>",
+    );
   });
 });
 
