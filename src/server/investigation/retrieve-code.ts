@@ -23,8 +23,11 @@ import type { InvestigationQuery } from "./query";
  * found in the file's path counts PATH_TERM_WEIGHT times; documentation
  * files get DOCS_BOOST when the issue is about documentation.
  *
- * Semantic code search with embeddings is planned for code search (Stage 6);
- * the lexical signals here are cheap, need no model calls and are exact.
+ * evidence-v3 adds a third list: semantic code search, the chunks nearest
+ * to the issue by embedding (code-embeddings.ts). It finds code that does
+ * what the issue describes when the issue names no file or identifier. All
+ * three lists are fused with RRF, so a chunk found by several of them ranks
+ * first, and every hit says which lists found it and at what rank.
  */
 
 export type CodeHit = {
@@ -32,7 +35,12 @@ export type CodeHit = {
   score: number;
   reasons: string[];
   keywordRank: number | null;
+  semanticRank: number | null;
+  semanticSimilarity: number | null;
 };
+
+/** Nearest chunks by embedding, best first (semanticCodeHits). */
+export type SemanticHitInput = { id: number; similarity: number };
 
 const K = 60;
 
@@ -204,28 +212,41 @@ export async function keywordHits(
   }));
 }
 
+function emptyHit(chunk: CodeChunkRow): CodeHit {
+  return {
+    chunk,
+    score: 0,
+    reasons: [],
+    keywordRank: null,
+    semanticRank: null,
+    semanticSimilarity: null,
+  };
+}
+
 export async function searchCode(
   db: Database,
   repositoryId: number,
   query: InvestigationQuery,
-  options: { limit: number; perFile?: number },
+  options: { limit: number; perFile?: number; semantic?: readonly SemanticHitInput[] },
 ): Promise<CodeHit[]> {
   const perFile = options.perFile ?? 2;
+  const semantic = options.semantic ?? [];
   const [mentioned, keyword] = await Promise.all([
     pathMentionHits(db, repositoryId, query),
     keywordHits(db, repositoryId, codeSearchTerms(query), 40, {
       documentation: isDocumentationQuery(query),
     }),
   ]);
+  const fetchIds = [...new Set([...keyword, ...semantic].map((hit) => hit.id))];
   const keywordRows =
-    keyword.length > 0
+    fetchIds.length > 0
       ? await db
           .select()
           .from(codeChunks)
           .where(
-            inArray(
-              codeChunks.id,
-              keyword.map((hit) => hit.id),
+            and(
+              eq(codeChunks.repositoryId, repositoryId),
+              inArray(codeChunks.id, fetchIds),
             ),
           )
       : [];
@@ -241,18 +262,30 @@ export async function searchCode(
         score: 2 / (K + index + 1),
         reasons: [reason],
         keywordRank: null,
+        semanticRank: null,
+        semanticSimilarity: null,
       });
   });
   keyword.forEach((hit, index) => {
     const row = rowsById.get(hit.id);
     if (!row) return;
-    const entry =
-      hits.get(row.id) ??
-      ({ chunk: row, score: 0, reasons: [], keywordRank: null } satisfies CodeHit);
+    const entry = hits.get(row.id) ?? emptyHit(row);
     entry.score += 1 / (K + index + 1);
     entry.keywordRank = index + 1;
     entry.reasons.push(
       `keyword match #${index + 1} (${hit.matched.slice(0, 4).join(", ")})`,
+    );
+    hits.set(row.id, entry);
+  });
+  semantic.forEach((hit, index) => {
+    const row = rowsById.get(hit.id);
+    if (!row) return;
+    const entry = hits.get(row.id) ?? emptyHit(row);
+    entry.score += 1 / (K + index + 1);
+    entry.semanticRank = index + 1;
+    entry.semanticSimilarity = Number(hit.similarity.toFixed(4));
+    entry.reasons.push(
+      `semantic match #${index + 1} (similarity ${hit.similarity.toFixed(2)})`,
     );
     hits.set(row.id, entry);
   });

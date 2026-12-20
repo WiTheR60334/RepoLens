@@ -471,6 +471,20 @@ function AgeCard({ snapshot }: { snapshot: InsightsSnapshot }) {
   );
 }
 
+/** Where the reopen counts come from, in words. */
+function reopenSourceNote(reopens: InsightsSnapshot["reopens"]): string {
+  const base = "Per week (Monday, UTC) over the last 12 weeks.";
+  const read = reopens.historyRead;
+  if (!read || read.repositories === 0) {
+    return `${base} Reopens are counted from GitHub's issue webhooks since the repository was tracked; older reopens appear once the issue sync has read the repository's issue events.`;
+  }
+  const scope =
+    read.repositories === read.total
+      ? ""
+      : ` (read for ${read.repositories} of ${read.total} repositories so far)`;
+  return `${base} Reopens come from GitHub's issue events, including those before RepoLens tracked the repository${scope}, plus webhooks not yet matched by an event.`;
+}
+
 function ReopenCard({
   snapshot,
   names,
@@ -484,10 +498,7 @@ function ReopenCard({
   const labels = reopens.weeks.map((w) => formatWeek(w.weekStart));
   const quiet = reopens.weeks.every((w) => w.opened + w.closed + w.reopened === 0);
   return (
-    <Section
-      title="Opened, closed and reopened"
-      description="Per week (Monday, UTC) over the last 12 weeks. Reopens are counted from GitHub's issue webhooks since the repository was tracked."
-    >
+    <Section title="Opened, closed and reopened" description={reopenSourceNote(reopens)}>
       {quiet ? (
         <Empty>No issue was opened, closed or reopened in the last 12 weeks.</Empty>
       ) : (
@@ -687,7 +698,7 @@ function PatternsCard({
   return (
     <Section
       title="Recurring problem patterns"
-      description="Components, error messages and code areas shared by two or more issues (exact match, ignoring case). “Came back” means an issue with the pattern was opened after another one was closed."
+      description="Components, error messages and code areas shared by two or more issues. Similar wordings are grouped by rule, not by AI: the same words in any order or form (“MatrixCells”, “matrix cell”), a name inside a longer one (“React matrix cell”), or error messages that differ only in numbers, IDs and quoted values. Code areas match exactly. “Came back” means an issue with the pattern was opened after another one was closed."
     >
       {patterns.length === 0 ? (
         <Empty>
@@ -731,6 +742,14 @@ function PatternsCard({
                       <Badge variant="outline" className="ml-2 font-normal">
                         Came back
                       </Badge>
+                    ) : null}
+                    {p.variants.length > 0 ? (
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        Also written as: {p.variants.slice(0, 4).join(" · ")}
+                        {p.variants.length > 4
+                          ? ` and ${p.variants.length - 4} more`
+                          : ""}
+                      </span>
                     ) : null}
                   </td>
                   <td className="border-b border-border/50 py-2 pr-3 text-muted-foreground">

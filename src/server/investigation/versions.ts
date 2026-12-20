@@ -9,7 +9,7 @@ import "server-only";
 
 export const INVESTIGATION_PROMPT_VERSION = "investigate-v2";
 /** Evidence retrieval and ranking (retrieve-*.ts, history.ts, assemble.ts). */
-export const INVESTIGATION_RETRIEVAL_VERSION = "evidence-v2";
+export const INVESTIGATION_RETRIEVAL_VERSION = "evidence-v3";
 /** Line-range chunking of indexed files (chunking.ts). */
 export const CHUNKER_VERSION = 1;
 /** Server-side citation checks (validate.ts). */

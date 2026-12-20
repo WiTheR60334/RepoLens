@@ -517,6 +517,6 @@ describe("ESD #5: end to end", () => {
       "not found in the indexed repository (2 files at commit 90db6fb)",
     );
     expect(run!.validatorVersion).toBe("citations-v2");
-    expect(run!.retrievalVersion).toBe("evidence-v2");
+    expect(run!.retrievalVersion).toBe("evidence-v3");
   });
 });

@@ -184,3 +184,21 @@ export function investigationNotice(
 export function evidenceAnchor(key: string): string {
   return `evidence-${key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }
+
+/** Footer label for semantic code search (evidence-v3; absent before). */
+export function semanticCodeLabel(
+  stats:
+    | {
+        status: "used" | "skipped";
+        reason: string | null;
+        embeddedChunks: number;
+        totalChunks: number;
+      }
+    | undefined,
+): string {
+  if (!stats) return "semantic code search not available";
+  if (stats.status === "skipped") {
+    return `semantic code search skipped (${stats.reason ?? "unknown reason"})`;
+  }
+  return `semantic code search over ${stats.embeddedChunks} of ${stats.totalChunks} chunks`;
+}

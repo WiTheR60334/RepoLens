@@ -11,12 +11,13 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  vector,
 } from "drizzle-orm/pg-core";
 
 import { users } from "./auth";
 import { repositories } from "./github";
 import { repositoryFiles } from "./indexing";
-import { issues } from "./triage";
+import { ISSUE_EMBEDDING_DIMENSIONS, issues } from "./triage";
 
 /*
  * Stage 5: the AI investigation engine. An investigation gathers evidence
@@ -73,6 +74,44 @@ export const codeChunks = pgTable(
     ),
   ],
 );
+
+/** Dimensions of code chunk vectors: the same model and size as issues (D5). */
+export const CODE_EMBEDDING_DIMENSIONS = ISSUE_EMBEDDING_DIMENSIONS;
+
+/**
+ * Vectors of code chunks for semantic code search, one per chunk and model.
+ * A chunk is cut again (and so loses its vector through the foreign key)
+ * when its file changes, so only changed files are embedded again.
+ * `source_sha256` is the hash of the exact text that was embedded.
+ */
+export const codeChunkEmbeddings = pgTable(
+  "code_chunk_embeddings",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    chunkId: bigint("chunk_id", { mode: "number" })
+      .notNull()
+      .references(() => codeChunks.id, { onDelete: "cascade" }),
+    repositoryId: bigint("repository_id", { mode: "number" })
+      .notNull()
+      .references(() => repositories.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    dimensions: integer("dimensions").notNull(),
+    taskType: text("task_type").notNull(),
+    sourceSha256: text("source_sha256").notNull(),
+    embedding: vector("embedding", { dimensions: CODE_EMBEDDING_DIMENSIONS }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("code_chunk_embeddings_chunk_model_idx").on(
+      table.chunkId,
+      table.model,
+      table.dimensions,
+    ),
+    index("code_chunk_embeddings_repository_idx").on(table.repositoryId, table.model),
+  ],
+);
+
+export type CodeChunkEmbeddingRow = typeof codeChunkEmbeddings.$inferSelect;
 
 export const INVESTIGATION_TRIGGERS = ["manual"] as const;
 export type InvestigationTrigger = (typeof INVESTIGATION_TRIGGERS)[number];
@@ -254,6 +293,9 @@ export type EvidenceSignals = {
   score: number | null;
   vectorSimilarity?: number | null;
   keywordRank?: number | null;
+  /** Code only (evidence-v3): rank and cosine similarity in semantic code search. */
+  semanticRank?: number | null;
+  semanticSimilarity?: number | null;
 };
 
 export type EvidenceMetadata = {
@@ -283,6 +325,21 @@ export type RetrievalStats = {
   missingReferences?: MissingReference[];
   /** Files in the repository index when the evidence was gathered (evidence-v2). */
   indexedFileCount?: number;
+  /** Semantic code search over chunk embeddings (evidence-v3). */
+  semanticCode?: SemanticCodeStats;
+};
+
+export type SemanticCodeStats = {
+  /** "used": the issue was compared with the embedded chunks. */
+  status: "used" | "skipped";
+  /** Why it was skipped, in words a person can read. */
+  reason: string | null;
+  model: string;
+  /** Chunks with a vector for this model, and all chunks, when gathered. */
+  embeddedChunks: number;
+  totalChunks: number;
+  /** Semantic matches that made it into the evidence. */
+  hitsInEvidence: number;
 };
 
 /**

@@ -1,7 +1,14 @@
 import { FatalError } from "workflow";
 
+import {
+  failHistorySync,
+  finishHistorySync,
+  syncHistoryPage,
+  type HistoryCursor,
+  type HistoryStepOutcome,
+} from "@/server/history/sync";
 import { TriageFatalError } from "@/server/triage/engine";
-import { getIssueSyncDeps } from "@/server/triage/runtime";
+import { getHistorySyncDeps, getIssueSyncDeps } from "@/server/triage/runtime";
 import {
   failIssueSync,
   finishIssueSync,
@@ -52,4 +59,32 @@ export async function failIssueSyncStep(
 ): Promise<void> {
   "use step";
   await failIssueSync(getIssueSyncDeps(), repositoryId, owner, message);
+}
+
+export async function syncHistoryPageStep(
+  repositoryId: number,
+  owner: string,
+  cursor: HistoryCursor,
+): Promise<HistoryStepOutcome> {
+  "use step";
+  return asStep(() => syncHistoryPage(getHistorySyncDeps(), repositoryId, owner, cursor));
+}
+syncHistoryPageStep.maxRetries = 5;
+
+export async function finishHistorySyncStep(
+  repositoryId: number,
+  owner: string,
+  startedAt: string,
+): Promise<void> {
+  "use step";
+  await finishHistorySync(getHistorySyncDeps().db, repositoryId, owner, startedAt);
+}
+
+export async function failHistorySyncStep(
+  repositoryId: number,
+  owner: string,
+  message: string,
+): Promise<void> {
+  "use step";
+  await failHistorySync(getHistorySyncDeps().db, repositoryId, owner, message);
 }

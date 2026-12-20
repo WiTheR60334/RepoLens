@@ -49,7 +49,7 @@ export type SyncStepOutcome =
   | { state: "waiting"; until: string }
   | { state: "stopped"; reason: string };
 
-const nowOf = (deps: IssueSyncDeps) => (deps.now ?? (() => new Date()))();
+const nowOf = (deps: { now?: () => Date }) => (deps.now ?? (() => new Date()))();
 
 const leaseIsFree = sql`(
   ${repositories.issuesSyncWorkflowRunId} is null
@@ -91,8 +91,8 @@ export async function startIssueSync(
   return { state: "started", since, startedAt: startedAt.toISOString() };
 }
 
-async function holdSyncLease(
-  deps: IssueSyncDeps,
+export async function holdSyncLease(
+  deps: { db: Database; now?: () => Date },
   repositoryId: number,
   owner: string,
 ): Promise<RepositoryRow | null> {

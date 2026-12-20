@@ -3,6 +3,7 @@ import "server-only";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
+import { LinkedWorkCard } from "@/components/history/linked-work-card";
 import { InvestigationPanel } from "@/components/investigation/investigation-panel";
 import { AutoRefresh } from "@/components/repos/auto-refresh";
 import { NoticeBanner } from "@/components/repos/notice-banner";
@@ -38,6 +39,7 @@ import { reviewSuggestion, triageIssue } from "@/server/actions/triage";
 import { getSignedInUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { findRepositoryForUser } from "@/server/github-app/installations";
+import { getIssueHistory } from "@/server/history/queries";
 import { isInvestigationConfigured } from "@/server/investigation/runtime";
 import {
   getInvestigationState,
@@ -228,9 +230,10 @@ export async function IssueDetailPanel({
     number: issue.number,
     issueId: issue.id,
   };
-  const [review, investigation] = await Promise.all([
+  const [review, investigation, history] = await Promise.all([
     getIssueReview(db, issue.id),
     getInvestigationState(db, issue.id),
+    getIssueHistory(db, repo.id, issue.id),
   ]);
   const reviewMessage = reviewNotice(query.review);
   const now = new Date();
@@ -395,6 +398,12 @@ export async function IssueDetailPanel({
           </CardContent>
         </Card>
       ) : null}
+
+      <LinkedWorkCard
+        history={history}
+        syncedAt={repo.historySyncedAt}
+        syncError={repo.historySyncError}
+      />
 
       <CommentProposalsCard
         location={location}
