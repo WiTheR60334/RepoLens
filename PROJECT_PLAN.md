@@ -594,7 +594,7 @@ Migration `0008_semantic_code_search_and_history` is additive: five new tables a
 ### Needs your approval
 
 - ~~Migration 0008 on Neon~~ Done on 20 Dec (production, development and this PR's preview branch), approved on the decision card, in one transaction each and recorded in Drizzle's journal. Checked on each: 9 migrations recorded, the five tables with 14 indexes, 8 foreign keys and 4 CHECKs, and the two `repositories` columns. Production's 388 ESD chunks and 5 issues are untouched; the new tables are empty until the merged code runs.
-- **Merge.** Then re-run ESD #4 and #5 (Investigate again) and press Sync on ESD to read its history.
+- **Merge.** Then re-run ESD #4 and #5 (Investigate again) and press Sync issues on ESD to read its history.
 
 ## Decisions
 
