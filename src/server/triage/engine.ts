@@ -311,10 +311,13 @@ export async function classifyTriageStep(
 
   let update: Partial<typeof issueTriageRuns.$inferInsert>;
   try {
-    const result = await classifyIssue(gateway, deps.models.classifyModel, issue, {
-      repositoryId: run.repositoryId,
-      triageRunId: runId,
-    });
+    const result = await classifyIssue(
+      gateway,
+      deps.models.classifyModel,
+      issue,
+      { repositoryId: run.repositoryId, triageRunId: runId },
+      { skipCache: run.bypassAiCache },
+    );
     await countAi(deps, runId, result.requests, result.cached ? 1 : 0);
     const c = result.data;
     update = {
@@ -457,6 +460,7 @@ export async function matchTriageStep(
         },
         candidates,
         { repositoryId: run.repositoryId, triageRunId: runId },
+        { skipCache: run.bypassAiCache },
       );
       await countAi(deps, runId, result.requests, result.cached ? 1 : 0);
       judgement = result.data;

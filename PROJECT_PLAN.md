@@ -12,6 +12,8 @@ On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls th
 
 **Numbering change, 20 Dec 2026.** The engineering intelligence dashboard was requested as Stage 6. Until then, Stage 6 meant semantic code search (see the Stage 5 notes above and "Code ranking" in ARCHITECTURE.md, which say "semantic code search is Stage 6"). The dashboard is the approved plan's Stage 9 (engineering insights), so the two swap: **Stage 6 is now the engineering intelligence dashboard and semantic code search moves to Stage 9**. Mentions of "Stage 6" in the Stage 4 and Stage 5 sections below were written before the swap and mean semantic code search. Please confirm the new order or say where semantic code search should go.
 
+**Eight stages, 20 Dec 2026.** The work is now numbered in eight stages: 1 foundation, 2 GitHub integration, 3 indexing, 4 triage, 5 investigation, 6 insights dashboard, 7 human review and feedback, 8 final testing, security and deployment. Mapping from the ten-stage table used until now: old 8 (human review and feedback) is **Stage 7**; old 10 (demo, evaluation and hardening) is **Stage 8**. Old 7 (history and correlation beyond Stage 5) and old 9 (semantic code search with embeddings) have no stage in the eight-stage plan; they are listed below as unscheduled until you place them. Earlier sections keep the numbers they were written with.
+
 ## Status
 
 | Stage | Scope                                    | Status                               |
@@ -21,11 +23,11 @@ On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls th
 | 3     | Repository indexing engine (durable)     | **Complete, live on production**     |
 | 4     | Intelligent issue triage                 | **Complete, merged 18 Dec 2026**     |
 | 5     | AI investigation engine                  | **Complete, merged 20 Dec 2026**     |
-| 6     | Engineering intelligence dashboard       | **In review**                        |
-| 7     | History and correlation (beyond Stage 5) | Not started                          |
-| 8     | Human review and feedback                | Not started                          |
-| 9     | Code search: semantic (embeddings)       | Not started                          |
-| 10    | Demo, evaluation and hardening           | Not started                          |
+| 6     | Engineering intelligence dashboard       | **Complete, merged 20 Dec 2026**     |
+| 7     | Human review and feedback                | **In review**                        |
+| 8     | Final testing, security and deployment   | Not started                          |
+| –     | History and correlation (beyond Stage 5) | Unscheduled (was Stage 7)            |
+| –     | Code search: semantic (embeddings)       | Unscheduled (was Stage 9)            |
 
 Stage 3 was requested on 18 Dec 2026 as the repository indexing engine. It merges the approved plan's Stage 3 (durable workflow dispatch, used here by indexing) with the fetch, filter, diff and store half of its Stage 4. Chunking, embeddings (D5) and retrieval are now Stage 4; turning `issues` events into workflow runs moves with them, since triage needs search first.
 
@@ -473,6 +475,61 @@ Numbers the dashboard shows for production's data (WiTheR60334/ESD), recomputed 
 - Date-range filter: not requested; trends use a fixed 12-week window and totals cover all stored data.
 - Showing the offline evaluation reports on the page: they live in files, not the database; they could be stored by the eval workflow in Stage 10.
 
+## Stage 7: Human review and feedback
+
+Scope as requested on 20 Dec 2026: people review issue classifications, approve or reject duplicate suggestions, review investigation reports, approve or reject proposed GitHub comments, request reanalysis and submit feedback on AI accuracy. An approved comment is posted with the GitHub App installation token. Never publish AI-generated comments automatically; record each action with its time; keep an audit trail; prevent duplicate comment submissions; handle GitHub API failures; show the status of each action; store feedback for future evaluation; integration tests for approval and rejection.
+
+Migration `0007_stage7_human_review` is additive (three new tables and one column with a default). No new dependency and no new environment variable.
+
+### Completed
+
+- [x] **Classification review** (issue page, Classification card): accurate, partly accurate or inaccurate; what was wrong (category, priority, components, summary, missing-information list); the category and priority it should have been; a note. One review per person per triage run, changeable; everyone's reviews are shown with who and when
+- [x] **Duplicate suggestions**: the Stage 4 confirm and reject buttons, now labelled "Approve: duplicate" and "Reject: not a duplicate", show who decided and when; a confirmed duplicate can be turned into a proposed comment
+- [x] **Investigation review** (under the report): the same verdicts and what was wrong (likely cause wrong, real cause missed, irrelevant code, a citation that does not say what is claimed, a claim without support, unhelpful next steps)
+- [x] **Proposed GitHub comments** (GitHub comments card): drafted on request from a completed investigation (summary, supported hypotheses only, relevant code and related items linked from the stored evidence, next steps, confidence), from a triage run's missing-information list, or from a duplicate a person confirmed. The text is built from stored, validated output; no model is called to write it. Mentions in model or issue text are put in code spans so a draft pings nobody, and HTML comments are removed. A person can edit the text, approve it ("Approve and post to GitHub") or reject it with a reason
+- [x] **Posting**: only on an explicit approval, with an installation token minted for that approval with `metadata: read, issues: write`, narrowed to the one repository. The exact text the person saw is posted: the form carries its SHA-256 and the approval is refused if the stored text changed. A hidden marker (`<!-- repolens:comment <random> -->`) is appended
+- [x] **Duplicate submissions prevented**: one open proposal per source (partial unique index); the move to "publishing" is a guarded update under a row lock, so double clicks and two tabs start one attempt; the same text is never posted twice on one issue; the POST is never retried automatically (Octokit's retry is off for it); after an unknown outcome (timeout, network error, 5xx, or an attempt stuck for over 2 minutes) the next approval first looks for the marker in the issue's comments and records the comment it finds instead of posting again; `github_comment_id` is unique; buttons are disabled while their form submits
+- [x] **GitHub failures**: rate limit (stores when to retry and refuses earlier retries), permission denied (App lacks Issues write, issue locked), issue not found, validation errors, token could not be minted, and unknown outcomes. Each is shown on the proposal with a plain message; nothing from GitHub's response body is stored or shown. Rate limits and 4xx answers allow editing and a retry; unknown outcomes allow only "Check GitHub and retry" or reject
+- [x] **Request reanalysis** (issue page): triage again or investigate again with a reason and note. A triage rerun skips the AI response cache (new column `issue_triage_runs.bypass_ai_cache`) and the fresh answer replaces the cached one. The request is linked to the run it started (or the running one it joined), and its status is shown
+- [x] **Audit trail**: every action writes `audit_log` (append-only) in the same transaction as the change, with actor, time, and IDs: `classification.reviewed`, `investigation.reviewed`, `duplicate.*`, `reanalysis.requested`, `comment.drafted`, `comment.edited`, `comment.rejected`, `comment.approved`, `comment.published`, `comment.publish_failed`. Proposals also keep who drafted, edited, approved and rejected them and when. The issue page shows the trail ("Review activity")
+- [x] **Reviews page** (`/reviews`, new sidebar item): proposed comments waiting or not posted, unreviewed duplicate suggestions, the latest classification and investigation of each issue nobody has reviewed, and recent review activity, across the repositories the person manages
+- [x] **Feedback stored for evaluation**: `ai_feedback` keeps the verdict, tags, corrections and a snapshot of what the AI said with its model, prompt and pipeline versions. Insights (Human feedback and AI evaluation) now shows classification and investigation accuracy, corrections, and accuracy per prompt version
+- [x] Access: every action re-checks that the person manages the repository through a verified installation and that it is tracked and public (D1); posting also requires an installation that is not suspended and a repository that is not archived
+
+### Verified
+
+| Check                      | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run lint`             | Pass, 0 warnings                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `npm run format:check`     | Pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm run typecheck`        | Pass                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm test`                 | 518 unit tests pass, 30 new (`review-comments.test.ts`: mention and HTML-comment sanitising, evidence links and narrower ranges, drafts, failure classification, the publisher over HTTP sending a failed POST once and finding the marker across pages; `review-display.test.ts`; accuracy metrics; architecture: only the comment token asks for `write`, only the publisher uses it, only the approve action posts)                                                                                                                                                                                 |
+| `npm run test:integration` | 147 tests pass against local Postgres 16 + pgvector, 36 new in `review.test.ts`: approval (exact text, once, who and when, audit), double and concurrent approvals, changed text refused, edited text posted, same text not posted twice, repository no longer available; rejection (reason, never posted afterwards, redraft, posted ones cannot be rejected); 403, 404, 422, rate limit, token failure, unknown outcome found by marker, unknown outcome not stored, failed check, crashed attempt; duplicate approve/reject; feedback; reanalysis and cache bypass; review queue; Insights accuracy |
+| `npm run build`            | Pass; `/reviews` partially prerendered                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Browser (`next start`)     | Local database, a signed-in session and a fake GitHub API on localhost: classification review, approve duplicate, draft duplicate and investigation comments, edit, approve (first answer 403, shown as "Not posted" with the reason), retry (posted once, 2 attempts), reject with a reason, investigation review, reanalysis (status shown), `/reviews`, Insights accuracy, phone width. The fake GitHub received one token request with `{"metadata":"read","issues":"write"}` for repository 4242 and one successful comment ending in the marker                                                  |
+
+### Known limitations
+
+- Drafts are templates over stored AI output, not new model writing, so they read as structured summaries. Editing before approval is expected.
+- An approval waits for GitHub in the request (10 s timeout). Posting is one request, so no workflow was added.
+- A comment edited or deleted on GitHub afterwards is not tracked.
+- Rejecting a proposal whose outcome is unknown is allowed; the audit entry records that it may have been posted, and "Check GitHub and retry" is the way to find out.
+- A reviewer's note is not sent to the model on reanalysis (it would be untrusted text in the prompt); it is kept for people and evaluation.
+- No per-person roles: anyone who manages the repository through a verified installation can approve. Requiring a second approver would be a small change if wanted.
+
+### Needs your approval
+
+- **Merge.**
+- **Migration 0007 on Neon** before deploying this version (`npm run db:migrate`). It only adds tables and a defaulted column.
+- **The GitHub App needs Issues: write** on each installation. The registration already asks for it (docs/github-app.md); if an installation accepted an older permission set, GitHub shows the owner a request to accept the new permissions, and until then posting fails with "permission denied" and nothing is posted.
+- **The first real comment.** Nothing has been posted to a real repository. I suggest a first test on a WiTheR60334/ESD issue once you approve.
+- **The eight-stage numbering** described at the top of this file, and where history/correlation and semantic code search should go.
+
+### Deferred, with reason
+
+- Using feedback to change prompts automatically: feedback is stored with model and prompt versions so the next prompt can be evaluated against it, but changing prompts is a separate decision.
+- Exporting feedback as an evaluation dataset: Stage 8 (evaluation) can read `ai_feedback` directly.
+
 ## Decisions
 
 ### Approved (18 Dec 2026)
@@ -501,6 +558,6 @@ What these mean for the build:
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 7 (after Stage 6 is reviewed)
+## Next: Stage 8 (after Stage 7 is reviewed)
 
-History and correlation beyond what Stage 5 needed, unless you choose another order. Semantic code search (chunk embeddings and retrieval) is now Stage 9. Nothing starts until Stage 6 is reviewed and approved.
+Final testing, security and deployment. Nothing starts until Stage 7 is reviewed and approved.

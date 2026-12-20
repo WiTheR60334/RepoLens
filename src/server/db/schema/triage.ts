@@ -300,6 +300,11 @@ export const issueTriageRuns = pgTable(
 
     aiCalls: integer("ai_calls").notNull().default(0),
     aiCacheHits: integer("ai_cache_hits").notNull().default(0),
+    /**
+     * Stage 7: a person asked for a fresh analysis, so model answers are not
+     * taken from the AI response cache (the new answers replace the cached ones).
+     */
+    bypassAiCache: boolean("bypass_ai_cache").notNull().default(false),
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

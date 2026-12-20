@@ -52,6 +52,11 @@ export type StructuredRequest<T> = {
   schema: z.ZodType<T>;
   maxOutputTokens?: number;
   context?: AiCallContext;
+  /**
+   * Ask the model even when the same input is cached, and replace the cached
+   * answer with the new one. Used when a person requests a reanalysis.
+   */
+  skipCache?: boolean;
 };
 
 export type StructuredResult<T> = {
@@ -242,11 +247,13 @@ export function createAiGateway(deps: AiGatewayDeps) {
       context: request.context,
     };
 
-    const [cached] = await db
-      .select()
-      .from(aiResponseCache)
-      .where(eq(aiResponseCache.cacheKey, cacheKey))
-      .limit(1);
+    const [cached] = request.skipCache
+      ? []
+      : await db
+          .select()
+          .from(aiResponseCache)
+          .where(eq(aiResponseCache.cacheKey, cacheKey))
+          .limit(1);
     if (cached) {
       const parsed = request.schema.safeParse(cached.response);
       if (parsed.success) {
@@ -293,18 +300,26 @@ export function createAiGateway(deps: AiGatewayDeps) {
       });
       const problem = parseStructured(result.text, request.schema);
       if (problem.ok) {
-        await db
-          .insert(aiResponseCache)
-          .values({
-            cacheKey,
-            purpose: request.purpose,
-            model: request.model,
-            promptVersion: request.promptVersion,
-            response: problem.data as unknown,
-            inputTokens: result.inputTokens,
-            outputTokens: result.outputTokens ?? null,
-          })
-          .onConflictDoNothing();
+        const entry = {
+          cacheKey,
+          purpose: request.purpose,
+          model: request.model,
+          promptVersion: request.promptVersion,
+          response: problem.data as unknown,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens ?? null,
+        };
+        const insert = db.insert(aiResponseCache).values(entry);
+        await (request.skipCache
+          ? insert.onConflictDoUpdate({
+              target: aiResponseCache.cacheKey,
+              set: {
+                response: entry.response,
+                inputTokens: entry.inputTokens,
+                outputTokens: entry.outputTokens,
+              },
+            })
+          : insert.onConflictDoNothing());
         return {
           data: problem.data,
           cached: false,

@@ -30,6 +30,8 @@ export type TriageRunRequest = {
    * have arrived since).
    */
   force?: boolean;
+  /** Ask the model again instead of reusing cached answers (Stage 7 reanalysis). */
+  bypassAiCache?: boolean;
 };
 
 export type TriageRunRequestResult =
@@ -81,8 +83,8 @@ export async function requestTriageRun(
   }
 
   const inserted = await db.execute<{ id: number }>(sql`
-    insert into ${issueTriageRuns} (repository_id, issue_id, trigger, requested_by_user_id, pipeline_version, input_sha256)
-    values (${issue.repositoryId}, ${issue.id}, ${request.trigger}, ${request.requestedByUserId ?? null}, ${TRIAGE_PIPELINE_VERSION}, ${issue.contentSha256})
+    insert into ${issueTriageRuns} (repository_id, issue_id, trigger, requested_by_user_id, pipeline_version, input_sha256, bypass_ai_cache)
+    values (${issue.repositoryId}, ${issue.id}, ${request.trigger}, ${request.requestedByUserId ?? null}, ${TRIAGE_PIPELINE_VERSION}, ${issue.contentSha256}, ${request.bypassAiCache ?? false})
     on conflict (issue_id) where status in ('queued', 'running') do nothing
     returning id
   `);

@@ -50,6 +50,13 @@
       "when": 1797661128184,
       "tag": "0006_stage5_investigations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797744975676,
+      "tag": "0007_stage7_human_review",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  accuracyMetrics,
   ageBucketKey,
   ageDistribution,
   aiEvaluation,
@@ -22,6 +23,7 @@ import {
   reopenTrend,
   startOfUtcWeek,
   weekStarts,
+  type AccuracyReviewFact,
   type InvestigationFact,
   type IssueFact,
   type ReviewFact,
@@ -718,5 +720,53 @@ describe("computeInsights", () => {
     expect(snapshot.reopens.weeks).toHaveLength(12);
     expect(snapshot.investigations.weekly).toHaveLength(12);
     expect(snapshot.generatedAt).toBe(NOW.toISOString());
+  });
+});
+
+describe("accuracyMetrics (Stage 7)", () => {
+  const review = (
+    target: AccuracyReviewFact["target"],
+    verdict: AccuracyReviewFact["verdict"],
+    promptVersion: string | null,
+    corrected: { category?: string; priority?: string } = {},
+  ): AccuracyReviewFact => ({
+    target,
+    verdict,
+    promptVersion,
+    correctedCategory: corrected.category ?? null,
+    correctedPriority: corrected.priority ?? null,
+  });
+
+  it("is empty with no reviews, with no rate rather than 0%", () => {
+    const metrics = accuracyMetrics([]);
+    expect(metrics.classification).toMatchObject({ reviews: 0, accuracyRate: null });
+    expect(metrics.investigation.byPromptVersion).toEqual([]);
+  });
+
+  it("counts verdicts per target and prompt version; partly accurate is not accurate", () => {
+    const metrics = accuracyMetrics([
+      review("classification", "accurate", "classify-v1"),
+      review("classification", "partially_accurate", "classify-v1", { priority: "high" }),
+      review("classification", "inaccurate", "classify-v2", { category: "question" }),
+      review("investigation", "accurate", "investigate-v2"),
+      review("investigation", "inaccurate", null),
+    ]);
+    expect(metrics.classification).toMatchObject({
+      reviews: 3,
+      accurate: 1,
+      partial: 1,
+      inaccurate: 1,
+      categoryCorrections: 1,
+      priorityCorrections: 1,
+    });
+    expect(metrics.classification.accuracyRate).toBeCloseTo(1 / 3);
+    expect(metrics.classification.byPromptVersion).toEqual([
+      { promptVersion: "classify-v1", reviews: 2, accurate: 1, accuracyRate: 0.5 },
+      { promptVersion: "classify-v2", reviews: 1, accurate: 0, accuracyRate: 0 },
+    ]);
+    expect(metrics.investigation.byPromptVersion).toEqual([
+      { promptVersion: "investigate-v2", reviews: 1, accurate: 1, accuracyRate: 1 },
+      { promptVersion: "unknown", reviews: 1, accurate: 0, accuracyRate: 0 },
+    ]);
   });
 });

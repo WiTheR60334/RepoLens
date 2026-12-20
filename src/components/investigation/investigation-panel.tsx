@@ -4,6 +4,8 @@ import { ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
 
 import { AutoRefresh } from "@/components/repos/auto-refresh";
 import { NoticeBanner } from "@/components/repos/notice-banner";
+import { FeedbackForm } from "@/components/review/feedback-form";
+import type { IssueLocation } from "@/components/review/issue-fields";
 import { ToneBadge } from "@/components/triage/triage-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +31,7 @@ import {
 } from "@/lib/investigation-display";
 import { investigateIssue } from "@/server/actions/investigation";
 import type { Database } from "@/server/db/client";
-import type { InvestigationEvidenceRow } from "@/server/db/schema";
+import type { AiFeedbackRow, InvestigationEvidenceRow } from "@/server/db/schema";
 import { getIssueInvestigations } from "@/server/investigation/queries";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -123,12 +125,20 @@ export async function InvestigationPanel({
   issue,
   configured,
   query,
+  review,
 }: {
   db: Database;
   repositoryId: number;
   issue: { id: number; number: number };
   configured: boolean;
   query: SearchParams;
+  /** Stage 7: the accuracy review form under the report. */
+  review?: {
+    location: IssueLocation;
+    userId: string;
+    feedback: readonly AiFeedbackRow[];
+    names: Record<string, string>;
+  };
 }) {
   const selected =
     typeof query.investigation_id === "string" ? Number(query.investigation_id) : null;
@@ -434,6 +444,17 @@ export async function InvestigationPanel({
                     </details>
                   ) : null}
                 </Section>
+              ) : null}
+
+              {review ? (
+                <FeedbackForm
+                  location={review.location}
+                  target="investigation"
+                  targetId={shown.id}
+                  feedback={review.feedback.filter((f) => f.investigationId === shown.id)}
+                  userId={review.userId}
+                  names={review.names}
+                />
               ) : null}
 
               <Section title={`Evidence (${view.evidence.length})`}>
