@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { RepositoriesEmptyState } from "@/components/dashboard/repositories-empty-state";
-import {
-  SystemStatusCard,
-  SystemStatusCardSkeleton,
-} from "@/components/dashboard/system-status-card";
+import { OverviewPanel, OverviewSkeleton } from "@/components/dashboard/overview-panel";
+import { SystemStatus, SystemStatusSkeleton } from "@/components/dashboard/system-status";
 import { PageHeader } from "@/components/layout/page-header";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -16,15 +13,15 @@ export default function DashboardPage() {
       <PageHeader
         title="Overview"
         description="Your repositories, issues and investigations at a glance."
+        actions={
+          <Suspense fallback={<SystemStatusSkeleton />}>
+            <SystemStatus />
+          </Suspense>
+        }
       />
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <RepositoriesEmptyState />
-        </div>
-        <Suspense fallback={<SystemStatusCardSkeleton />}>
-          <SystemStatusCard />
-        </Suspense>
-      </div>
+      <Suspense fallback={<OverviewSkeleton />}>
+        <OverviewPanel />
+      </Suspense>
     </div>
   );
 }

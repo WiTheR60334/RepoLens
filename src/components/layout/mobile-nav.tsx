@@ -30,7 +30,7 @@ export function MobileNav() {
           </Button>
         }
       />
-      <SheetContent side="left" className="w-72 gap-0 p-0">
+      <SheetContent side="left" className="w-72 gap-0 bg-sidebar p-0">
         <SheetHeader className="border-b">
           <SheetTitle render={<div />}>
             <Brand />
@@ -39,7 +39,7 @@ export function MobileNav() {
             {PRODUCT.name} navigation
           </SheetDescription>
         </SheetHeader>
-        <div className="flex-1 overflow-y-auto p-3">
+        <div className="flex-1 overflow-y-auto px-4 py-3">
           <NavLinks onNavigate={() => setOpen(false)} />
         </div>
       </SheetContent>

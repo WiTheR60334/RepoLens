@@ -14,7 +14,7 @@ type NavLinksProps = {
 };
 
 const ITEM_CLASS =
-  "flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors";
+  "group/nav relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40";
 
 type NavItemLinkProps = {
   href: string;
@@ -33,11 +33,19 @@ function NavItemLink({ href, title, icon: Icon, active, onNavigate }: NavItemLin
       className={cn(
         ITEM_CLASS,
         active
-          ? "bg-muted text-foreground"
-          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          ? "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-primary"
+          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
       )}
     >
-      <Icon className="size-4" aria-hidden />
+      <Icon
+        className={cn(
+          "size-4 shrink-0",
+          active
+            ? "text-primary"
+            : "text-muted-foreground group-hover/nav:text-foreground",
+        )}
+        aria-hidden
+      />
       {title}
     </Link>
   );
@@ -55,10 +63,10 @@ function ActiveAwareNavItemLink(props: Omit<NavItemLinkProps, "active">) {
 
 export function NavLinks({ onNavigate }: NavLinksProps) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-6">
+    <nav aria-label="Main" className="flex flex-col gap-5">
       {NAV_SECTIONS.map((section) => (
         <div key={section.title} className="flex flex-col gap-1">
-          <p className="px-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <p className="px-2.5 pb-0.5 text-[0.6875rem] font-medium tracking-wider text-muted-foreground/80 uppercase">
             {section.title}
           </p>
           <ul className="flex flex-col gap-0.5">
