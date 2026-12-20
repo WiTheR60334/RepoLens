@@ -520,7 +520,7 @@ Migration `0007_stage7_human_review` is additive (three new tables and one colum
 ### Needs your approval
 
 - **Merge.**
-- **Migration 0007 on Neon** before deploying this version (`npm run db:migrate`). It only adds tables and a defaulted column.
+- ~~Migration 0007 on Neon~~ Done on 20 Dec (production, development and this PR's preview branch), in one transaction each and recorded in Drizzle's journal. Checked on each: 8 migrations recorded, the three tables with 13 indexes, 21 foreign keys and 9 CHECKs, and `issue_triage_runs.bypass_ai_cache`.
 - **The GitHub App needs Issues: write** on each installation. The registration already asks for it (docs/github-app.md); if an installation accepted an older permission set, GitHub shows the owner a request to accept the new permissions, and until then posting fails with "permission denied" and nothing is posted.
 - **The first real comment.** Nothing has been posted to a real repository. I suggest a first test on a WiTheR60334/ESD issue once you approve.
 - **The eight-stage numbering** described at the top of this file, and where history/correlation and semantic code search should go.
