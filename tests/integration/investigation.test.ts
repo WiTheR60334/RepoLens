@@ -505,7 +505,22 @@ describe("investigation pipeline", () => {
       evidence.length,
     );
     const calls = await db.select().from(aiCalls).where(eq(aiCalls.investigationId, id));
-    expect(calls.map((c) => c.purpose).sort()).toEqual(["embed", "investigate"]);
+    // The issue's vector, the code chunks' vectors (one batch) and the code
+    // search query, then the report.
+    expect(calls.map((c) => c.purpose).sort()).toEqual([
+      "embed",
+      "embed",
+      "embed",
+      "investigate",
+    ]);
+    expect(run!.retrievalStats!.semanticCode).toMatchObject({
+      status: "used",
+      reason: null,
+      model: "test-embedding",
+    });
+    const coverage = run!.retrievalStats!.semanticCode!;
+    expect(coverage.embeddedChunks).toBe(coverage.totalChunks);
+    expect(coverage.totalChunks).toBeGreaterThan(0);
     expect(calls.find((c) => c.purpose === "investigate")!.promptVersion).toBe(
       INVESTIGATION_PROMPT_VERSION,
     );

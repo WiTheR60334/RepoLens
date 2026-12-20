@@ -29,6 +29,8 @@ export const EMBEDDING_TASK_TYPES = [
   "SEMANTIC_SIMILARITY",
   "RETRIEVAL_DOCUMENT",
   "RETRIEVAL_QUERY",
+  /** A natural-language query against code embedded as RETRIEVAL_DOCUMENT. */
+  "CODE_RETRIEVAL_QUERY",
 ] as const;
 export type EmbeddingTaskType = (typeof EMBEDDING_TASK_TYPES)[number];
 

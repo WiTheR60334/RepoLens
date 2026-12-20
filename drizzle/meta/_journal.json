@@ -57,6 +57,13 @@
       "when": 1797744975676,
       "tag": "0007_stage7_human_review",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797747991405,
+      "tag": "0008_semantic_code_search_and_history",
+      "breakpoints": true
     }
   ]
 }

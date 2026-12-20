@@ -18,6 +18,8 @@ import {
   type IssueRow,
   type RepositoryRow,
   type RetrievalStats,
+  type SemanticCodeStats,
+  CODE_EMBEDDING_DIMENSIONS,
 } from "@/server/db/schema";
 import { GitHubRateLimitError } from "@/server/github-api/errors";
 import type { Logger } from "@/server/shared/logger";
@@ -29,6 +31,13 @@ import {
 } from "@/server/triage/embeddings";
 import { retrieveCandidates } from "@/server/triage/retrieve";
 
+import {
+  CODE_QUERY_TASK_TYPE,
+  codeEmbeddingCoverage,
+  codeQueryText,
+  semanticCodeHits,
+  syncCodeEmbeddings,
+} from "./code-embeddings";
 import { CHUNK_FILES_PER_BATCH, syncCodeChunks } from "./code-index";
 import {
   assembleEvidence,
@@ -67,9 +76,11 @@ import {
 
 /*
  * The steps of one investigation: start → prepare → gather → analyze.
- *  - prepare: chunk changed source files (no model) and embed the issue;
+ *  - prepare: chunk changed source files (no model), embed the issue, and
+ *    embed code chunks that have no vector yet (semantic code search);
  *  - gather: normalise the issue, retrieve related issues (vector + keyword
- *    + exact error text), source code (paths named in the issue + keyword),
+ *    + exact error text), source code (paths named in the issue + keyword
+ *    + semantic code search),
  *    comments, commits and pull requests (GitHub, read-only), and store the
  *    evidence with stable IDs;
  *  - analyze: send the evidence to Gemini, validate every citation against
@@ -326,8 +337,110 @@ export async function prepareInvestigationStep(
       return onAiError(deps, id, owner, error);
     }
   }
+
+  // Code chunk vectors for semantic code search. Unlike the issue's own
+  // vector, these are optional: when quota runs out, the investigation goes
+  // ahead with what is embedded and records the coverage.
+  try {
+    const progress = await syncCodeEmbeddings(
+      deps.db,
+      gateway,
+      run.repositoryId,
+      model,
+      { repositoryId: run.repositoryId, investigationId: id },
+      { onRequest: () => countAi(deps, id, 1, 0) },
+    );
+    if (progress.requests > 0) {
+      deps.logger.info("investigation.code_embedded", { id, ...progress });
+    }
+  } catch (raw) {
+    const error = toAiProviderError(raw, nowOf(deps));
+    if (FATAL_AI_KINDS.has(error.kind)) {
+      throw new InvestigationFatalError(error.kind, error.message);
+    }
+    deps.logger.warn("investigation.code_embedding_incomplete", {
+      id,
+      kind: error.kind,
+    });
+  }
   await setPhase(deps, id, owner, { phase: "gathering" });
   return { state: "done" };
+}
+
+/** Candidates taken from semantic code search before fusion. */
+export const SEMANTIC_CODE_CANDIDATES = 20;
+
+/**
+ * Embeds the issue as a code search query and finds the nearest chunks.
+ * Never throws: when it cannot run, the stats say why and code retrieval
+ * falls back to paths and keywords alone.
+ */
+async function semanticCodeSearch(
+  deps: InvestigationDeps,
+  id: number,
+  repositoryId: number,
+  queryText: string,
+): Promise<{
+  hits: { id: number; similarity: number }[];
+  stats: Omit<SemanticCodeStats, "hitsInEvidence">;
+}> {
+  const model = deps.models.embeddingModel;
+  const coverage = await codeEmbeddingCoverage(deps.db, repositoryId, model);
+  const base = { model, ...coverage };
+  if (coverage.totalChunks === 0) {
+    return { hits: [], stats: { ...base, status: "skipped", reason: "no indexed code" } };
+  }
+  if (coverage.embeddedChunks === 0) {
+    return {
+      hits: [],
+      stats: {
+        ...base,
+        status: "skipped",
+        reason: "no code chunk has been embedded yet",
+      },
+    };
+  }
+  if (deps.gateway === null || queryText.trim() === "") {
+    return {
+      hits: [],
+      stats: { ...base, status: "skipped", reason: "the model is not configured" },
+    };
+  }
+  try {
+    const [vector] = await deps.gateway.embed({
+      model,
+      texts: [queryText],
+      dimensions: CODE_EMBEDDING_DIMENSIONS,
+      taskType: CODE_QUERY_TASK_TYPE,
+      context: { repositoryId, investigationId: id },
+    });
+    await countAi(deps, id, 1, 0);
+    if (!vector) {
+      return {
+        hits: [],
+        stats: { ...base, status: "skipped", reason: "the query could not be embedded" },
+      };
+    }
+    const hits = await semanticCodeHits(
+      deps.db,
+      repositoryId,
+      model,
+      vector,
+      SEMANTIC_CODE_CANDIDATES,
+    );
+    return { hits, stats: { ...base, status: "used", reason: null } };
+  } catch (raw) {
+    const error = toAiProviderError(raw, nowOf(deps));
+    deps.logger.warn("investigation.semantic_code_skipped", { id, kind: error.kind });
+    return {
+      hits: [],
+      stats: {
+        ...base,
+        status: "skipped",
+        reason: `the query could not be embedded (${error.kind.replace(/_/g, " ")})`,
+      },
+    };
+  }
 }
 
 function issueText(
@@ -499,10 +612,41 @@ export async function gatherInvestigationStep(
       return row ? [row] : [];
     });
 
-    // 4. Source code.
+    // 4. Source code: paths, keywords and semantic code search.
+    const semantic = await semanticCodeSearch(
+      deps,
+      id,
+      repo.id,
+      codeQueryText({
+        title: issue.title,
+        body: issue.body,
+        summary: query.summary,
+        symptoms: query.symptoms,
+        components: query.components,
+        errorMessages: query.errorMessages,
+        comments: comments.map((comment) => comment.body),
+      }),
+    );
     const codeHits = await searchCode(deps.db, repo.id, query, {
       limit: deps.maxCodeExcerpts,
+      semantic: semantic.hits,
     });
+    const semanticStats: SemanticCodeStats = {
+      ...semantic.stats,
+      hitsInEvidence: codeHits.filter((hit) => hit.semanticRank !== null).length,
+    };
+    if (semanticStats.status === "skipped" && semanticStats.totalChunks > 0) {
+      notes.push(
+        `Semantic code search was not used (${semanticStats.reason}), so code was found by paths and keywords only.`,
+      );
+    } else if (
+      semanticStats.status === "used" &&
+      semanticStats.embeddedChunks < semanticStats.totalChunks
+    ) {
+      notes.push(
+        `Semantic code search covered ${semanticStats.embeddedChunks} of ${semanticStats.totalChunks} code chunks; the rest are embedded by later investigations.`,
+      );
+    }
     const relevantPaths = [...new Set(codeHits.map((hit) => hit.chunk.path))];
     // Names the issue relies on that the index does not contain.
     const index =
@@ -589,6 +733,8 @@ export async function gatherInvestigationStep(
           reasons: hit.reasons,
           score: Number(hit.score.toFixed(6)),
           keywordRank: hit.keywordRank,
+          semanticRank: hit.semanticRank,
+          semanticSimilarity: hit.semanticSimilarity,
         },
         metadata: {},
       }),
@@ -703,7 +849,9 @@ export async function gatherInvestigationStep(
         "The repository has not been indexed yet, so no source code could be searched.",
       );
     } else if (codeItems.length === 0) {
-      notes.push("No source code matched the issue's paths, identifiers or keywords.");
+      notes.push(
+        "No source code matched the issue's paths, identifiers, keywords or meaning.",
+      );
     }
     const stats: RetrievalStats = {
       issues: issueItems.length,
@@ -718,6 +866,7 @@ export async function gatherInvestigationStep(
       notes: [...new Set(notes)],
       missingReferences,
       ...(index ? { indexedFileCount: index.fileCount } : {}),
+      semanticCode: semanticStats,
     };
 
     const stored = await deps.db.transaction(async (tx) => {

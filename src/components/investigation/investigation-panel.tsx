@@ -27,6 +27,7 @@ import {
   FACT_BASIS_SECTIONS,
   hypothesisStatus,
   LIKELIHOOD_LABELS,
+  semanticCodeLabel,
   SUFFICIENCY_DISPLAY,
 } from "@/lib/investigation-display";
 import { investigateIssue } from "@/server/actions/investigation";
@@ -468,7 +469,8 @@ export async function InvestigationPanel({
                 {shown.embeddingModel ?? "–"} · retrieval {shown.retrievalVersion ?? "–"}{" "}
                 · validator {shown.validatorVersion ?? "–"} · code at{" "}
                 {shown.retrievalStats?.codeCommitSha?.slice(0, 12) ?? "not indexed"} ·{" "}
-                {shown.aiCalls} model requests, {shown.aiCacheHits} cached
+                {semanticCodeLabel(shown.retrievalStats?.semanticCode)} · {shown.aiCalls}{" "}
+                model requests, {shown.aiCacheHits} cached
               </p>
             </>
           ) : null}
