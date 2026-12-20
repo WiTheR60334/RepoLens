@@ -25,7 +25,7 @@ describe("NAV_SECTIONS", () => {
 
   it("links only to pages that exist; later sections name their stage", () => {
     const live = items.filter(isNavItemAvailable).map((item) => item.href);
-    expect(live).toEqual(["/dashboard", "/repos", "/demo"]);
+    expect(live).toEqual(["/dashboard", "/repos", "/demo", "/insights"]);
     for (const item of items.filter((entry) => !isNavItemAvailable(entry))) {
       expect(item.plannedStage).toBeGreaterThan(1);
     }

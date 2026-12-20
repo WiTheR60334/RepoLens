@@ -10,6 +10,8 @@ On 18 Dec 2026 intelligent issue triage was requested as Stage 4, so it swapped 
 
 On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls the investigation engine forward from Stage 7, together with the parts of history and correlation (old Stage 5) and code retrieval (Stage 6) that an investigation needs. Semantic code search with embeddings stays in Stage 6.
 
+**Numbering change, 20 Dec 2026.** The engineering intelligence dashboard was requested as Stage 6. Until then, Stage 6 meant semantic code search (see the Stage 5 notes above and "Code ranking" in ARCHITECTURE.md, which say "semantic code search is Stage 6"). The dashboard is the approved plan's Stage 9 (engineering insights), so the two swap: **Stage 6 is now the engineering intelligence dashboard and semantic code search moves to Stage 9**. Mentions of "Stage 6" in the Stage 4 and Stage 5 sections below were written before the swap and mean semantic code search. Please confirm the new order or say where semantic code search should go.
+
 ## Status
 
 | Stage | Scope                                    | Status                               |
@@ -18,11 +20,11 @@ On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls th
 | 2     | GitHub integration                       | **Complete, verified on production** |
 | 3     | Repository indexing engine (durable)     | **Complete, live on production**     |
 | 4     | Intelligent issue triage                 | **Complete, merged 18 Dec 2026**     |
-| 5     | AI investigation engine                  | **In review**                        |
-| 6     | Code search: semantic (embeddings)       | Not started                          |
+| 5     | AI investigation engine                  | **Complete, merged 20 Dec 2026**     |
+| 6     | Engineering intelligence dashboard       | **In review**                        |
 | 7     | History and correlation (beyond Stage 5) | Not started                          |
 | 8     | Human review and feedback                | Not started                          |
-| 9     | Engineering insights                     | Not started                          |
+| 9     | Code search: semantic (embeddings)       | Not started                          |
 | 10    | Demo, evaluation and hardening           | Not started                          |
 
 Stage 3 was requested on 18 Dec 2026 as the repository indexing engine. It merges the approved plan's Stage 3 (durable workflow dispatch, used here by indexing) with the fetch, filter, diff and store half of its Stage 4. Chunking, embeddings (D5) and retrieval are now Stage 4; turning `issues` events into workflow runs moves with them, since triage needs search first.
@@ -414,6 +416,63 @@ Approved on 20 Dec 2026 after the ESD #4 and #5 investigations. No database migr
 
 Not verified yet: a real Gemini run with `investigate-v2`. Re-running ESD #4 and #5 after merge is the check.
 
+## Stage 6: Engineering intelligence dashboard
+
+Scope as requested on 20 Dec 2026: a dashboard built from actual RepoLens database data with total issues, open and closed counts, issues by category, potential duplicate clusters, issue age distribution, reopened issue trends, frequently affected repository areas, historical recurring problem patterns, investigation activity, and human feedback and AI evaluation metrics. Every metric calculated from stored data (no fabricated chart values); loading, empty and error states; repository-level filtering; responsive; clear charts with a consistent design and no clutter; tests for metric calculations and filters.
+
+No database migration and no new dependency: every metric is read from tables that Stages 2 to 5 already fill, and the charts are small hand-written components.
+
+### Completed
+
+- [x] `/insights` (the sidebar's Insights item, previously "Stage 9", is now live)
+- [x] Repository filter in the URL (`?repo=<id>`): all tracked repositories the signed-in user manages, or one of them. Any other ID (untracked, someone else's, unknown, malformed) shows "Repository not available" instead of quietly falling back to all
+- [x] **Metric calculations are pure functions** (`src/lib/insights/metrics.ts`) over rows passed in with `now`, so each number is reproducible and unit-tested. The loader (`src/server/insights/queries.ts`) only reads rows, always limited to the repositories in scope. A rate with no denominator is shown as "–", never as 0%
+- [x] **1-2. Total, open and closed issues** from `issues` (mirrored from GitHub, pull requests excluded)
+- [x] **3. Issues by category** from each issue's latest _completed_ triage run; issues without one are counted separately as "not triaged yet"
+- [x] **4. Potential duplicate clusters**: connected groups of issues linked by a person's confirmation (`duplicate_reviews`) or by a "duplicate" verdict in the latest completed triage that no person rejected (in either direction). "related" verdicts are not links. Each cluster says whether every link was confirmed or how many are unreviewed
+- [x] **5. Issue age**: open issues in six age buckets (under 1 day to over 1 year), median open age, oldest open issue, and median time to close for closed issues
+- [x] **6. Reopened issue trends**: issues opened, closed and reopened per week (Monday, UTC) for 12 weeks. Reopens are the processed `issues.reopened` deliveries in `webhook_deliveries`, mapped to the repository and issue number from the stored payload. Reopen rate = issues reopened at least once / issues ever closed (closed now, or reopened since). Most-reopened issues are listed
+- [x] **7. Frequently affected areas**: (a) code areas, the directory (first two levels) of each file cited in an issue's latest completed investigation report, which the Stage 5 validator has already checked against the index; (b) components named by triage. Both count distinct issues
+- [x] **8. Recurring problem patterns**: components, error messages and code areas shared by two or more issues, after folding case and whitespace (exact match otherwise, so "matrix cell" and "React matrix cell" are different), with first and last seen dates and a "came back" flag when an issue with the pattern was opened after another was closed
+- [x] **9. Investigation activity**: investigations started per week, by status, issues covered, median duration, evidence sufficiency and post-validation confidence of completed runs
+- [x] **10. Human feedback and AI evaluation**: duplicate reviews confirmed and rejected; agreement between people and the model (a confirmed "duplicate" verdict or a rejected non-duplicate verdict counts as agreement); precision of reviewed "duplicate" verdicts; suggestions awaiting review. From `ai_calls`: calls, error rate, cache hit rate, average latency of successful calls, tokens per purpose. From investigations: share of citations the validator removed. Share of triage runs and investigations with insufficient evidence. The offline precision and recall in `eval/reports` are not in the database, so the page names them but does not chart them
+- [x] States: a skeleton while loading (Suspense) and a spinner while a new filter loads; sign-in prompt; "no tracked repositories" with a link to Repositories; "no issues stored yet"; an empty message per chart; and an error card with Try again (`catchError` boundary) that shows the error reference and changes nothing
+- [x] Charts (`src/components/insights/charts.tsx`): bar lists, columns, a line chart with a crosshair tooltip, and segmented bars. One hue for counts, three colour-blind-checked categorical colours for the weekly lines (validated for the light and dark surfaces), a one-hue ordinal ramp for sufficiency and confidence, hairline grid, text never in series colours, a tooltip on every mark and a "Show as table" view under each chart. Light and dark follow the system theme
+- [x] Responsive: one column on phones, two from `lg`, stat tiles 2 / 3 / 6 across
+
+### Verified
+
+| Check                      | Result                                                                                                                                                                                                                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`             | Pass, 0 warnings                                                                                                                                                                                                                                                                         |
+| `npm run format:check`     | Pass                                                                                                                                                                                                                                                                                     |
+| `npm run typecheck`        | Pass                                                                                                                                                                                                                                                                                     |
+| `npm test`                 | 488 unit tests pass, 51 new (`insights-metrics.test.ts`: every metric, boundaries, empty data, rejected and confirmed links, near-match patterns, cross-repository issue numbers; `insights-scope.test.ts`: filter parsing and scoping)                                                  |
+| `npm run test:integration` | 111 tests pass against local Postgres 16 + pgvector, 9 new (`insights.test.ts`: every metric from real rows; repository B and "all" see only their own rows and never a repository the user does not manage)                                                                             |
+| `npm run build`            | Pass; `/insights` partially prerendered                                                                                                                                                                                                                                                  |
+| Browser (`next start`)     | A local copy of production's ESD rows (5 issues, 5 triage runs, 11 suggestions, 1 review, 5 investigations, 22 AI calls; no user or token data copied) rendered in light, dark and phone widths with no console errors; filter, tooltips, unavailable repository and error state checked |
+
+Numbers the dashboard shows for production's data (WiTheR60334/ESD), recomputed by hand from the rows: 5 issues, all open, 4 triaged (3 bugs, 1 documentation; #1 never triaged); 1 duplicate cluster (#2 and #3, confirmed by a person); no reopens yet, so no reopen rate; 5 investigations of 2 issues (2 sufficient, 2 partial, 1 insufficient), median 8 s; 1 review, which agreed with the model; 22 model calls, 4 errors (18%), 1 cache hit; 4 of 50 citations removed (8%), all in the first investigation. No pattern recurs yet: no component, error message or code area is shared by two issues.
+
+### Known limitations
+
+- **Reopens are counted only from webhooks** received since a repository was tracked. GitHub's issue list does not say whether an issue was ever reopened, and a full sync does not replay history, so older reopens are not visible. The page says so.
+- Recurring patterns use exact matching (after case and whitespace). Similar wording ("React matrix cell" and "matrix cell") is not grouped. Grouping by meaning would need embeddings of components; not done, to keep every number explainable.
+- Code areas come from investigations, so only investigated issues contribute. Areas are directory prefixes, not modules.
+- Weeks are UTC weeks starting Monday.
+- Every request recomputes from the database. At the current scale (thousands of issues per repository) this is a handful of indexed queries; caching can come with Stage 10 hardening if needed.
+- The layout's header (`UserMenu`) still fails the whole page when the database is unreachable, as it does on every page. The Insights error card covers failures of the metrics themselves.
+
+### Needs your approval
+
+- **Merge.** No migration, environment variable or production change is needed.
+- **The Stage 6 / Stage 9 swap** described at the top of this file.
+
+### Deferred, with reason
+
+- Date-range filter: not requested; trends use a fixed 12-week window and totals cover all stored data.
+- Showing the offline evaluation reports on the page: they live in files, not the database; they could be stored by the eval workflow in Stage 10.
+
 ## Decisions
 
 ### Approved (18 Dec 2026)
@@ -442,6 +501,6 @@ What these mean for the build:
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 6 (after Stage 5 is tested and reviewed)
+## Next: Stage 7 (after Stage 6 is reviewed)
 
-Semantic code search (chunk embeddings and retrieval), which also improves investigations. Stage 6 does not start until Stage 5 is reviewed and approved.
+History and correlation beyond what Stage 5 needed, unless you choose another order. Semantic code search (chunk embeddings and retrieval) is now Stage 9. Nothing starts until Stage 6 is reviewed and approved.
