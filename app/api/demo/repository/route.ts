@@ -3,6 +3,7 @@ import { connection, type NextRequest } from "next/server";
 import { parseRepositoryUrl } from "@/lib/github-repository-url";
 import { getSignedInUser, getUserGitHubToken } from "@/server/auth/session";
 import { getPublicRepository } from "@/server/public-demo/get-public-repository";
+import { clientIpFrom } from "@/server/shared/rate-limit";
 
 /**
  * GET /api/demo/repository?url=<github repository URL>
@@ -19,11 +20,14 @@ export async function GET(request: NextRequest) {
 
   const user = await getSignedInUser();
   const userToken = user ? await getUserGitHubToken(user) : null;
-  const result = await getPublicRepository(parsed.value, { userToken });
+  const result = await getPublicRepository(parsed.value, {
+    userToken,
+    clientKey: clientIpFrom(request.headers),
+  });
 
   const status = result.ok
     ? 200
-    : result.error === "rate_limited"
+    : result.error === "rate_limited" || result.error === "too_many_requests"
       ? 429
       : result.error === "github_unavailable"
         ? 502

@@ -12,6 +12,7 @@ import {
   type RateLimitSnapshot,
 } from "@/server/github-api/errors";
 import { logger } from "@/server/shared/logger";
+import { createFixedWindowLimiter } from "@/server/shared/rate-limit";
 
 /*
  * Public repository demo mode. Read-only and stateless: nothing here touches
@@ -66,7 +67,16 @@ export type DemoResult =
   | {
       ok: false;
       auth: DemoAuth;
-      error: "not_found" | "not_public" | "rate_limited" | "github_unavailable";
+      /**
+       * rate_limited: GitHub's quota is used up. too_many_requests: this
+       * visitor made too many anonymous lookups (RepoLens's own limit).
+       */
+      error:
+        | "not_found"
+        | "not_public"
+        | "rate_limited"
+        | "too_many_requests"
+        | "github_unavailable";
       rateLimit: RateLimitSnapshot | null;
       /** When the caller may try again (rate limits only). */
       retryAt: string | null;
@@ -84,8 +94,30 @@ const ANONYMOUS_CACHE_TTL_MS = 2 * 60 * 1000;
 const ANONYMOUS_CACHE_MAX = 100;
 const anonymousCache = new Map<string, { expiresAt: number; result: DemoResult }>();
 
+/**
+ * Abuse protection for the shared anonymous quota (60 requests an hour per
+ * server IP, two per lookup). One visitor may make this many anonymous
+ * lookups that reach GitHub per window; cached answers do not count.
+ */
+export const ANONYMOUS_LOOKUPS_PER_WINDOW = 8;
+export const ANONYMOUS_LOOKUP_WINDOW_MS = 10 * 60 * 1000;
+const anonymousLimiter = createFixedWindowLimiter({
+  limit: ANONYMOUS_LOOKUPS_PER_WINDOW,
+  windowMs: ANONYMOUS_LOOKUP_WINDOW_MS,
+});
+
+/**
+ * Once GitHub says the anonymous quota is used up, further anonymous
+ * lookups are answered locally until the reset instead of each costing a
+ * rejected request.
+ */
+let anonymousBlocked: { until: number; rateLimit: RateLimitSnapshot | null } | null =
+  null;
+
 export function clearDemoCache(): void {
   anonymousCache.clear();
+  anonymousLimiter.clear();
+  anonymousBlocked = null;
 }
 
 type RepoResponse = {
@@ -156,6 +188,11 @@ function toIssue(data: IssueResponse): DemoIssue {
 export type GetPublicRepositoryOptions = {
   /** The signed-in user's GitHub token, or null for an anonymous visitor. */
   userToken: string | null;
+  /**
+   * Identifies an anonymous visitor (their IP address) for the per-visitor
+   * lookup limit. Null or omitted: the visitor is not limited individually.
+   */
+  clientKey?: string | null;
   /** For tests. */
   client?: GitHubClient;
   now?: () => Date;
@@ -173,6 +210,28 @@ export async function getPublicRepository(
     const hit = anonymousCache.get(cacheKey);
     if (hit && hit.expiresAt > now().getTime()) {
       return hit.result.ok ? { ...hit.result, cached: true } : hit.result;
+    }
+    if (anonymousBlocked && anonymousBlocked.until > now().getTime()) {
+      return {
+        ok: false,
+        auth,
+        error: "rate_limited",
+        rateLimit: anonymousBlocked.rateLimit,
+        retryAt: new Date(anonymousBlocked.until).toISOString(),
+      };
+    }
+    if (options.clientKey) {
+      const decision = anonymousLimiter.hit(options.clientKey, now());
+      if (!decision.allowed) {
+        logger.warn("demo.visitor_limited", { retryAt: decision.retryAt });
+        return {
+          ok: false,
+          auth,
+          error: "too_many_requests",
+          rateLimit: null,
+          retryAt: decision.retryAt.toISOString(),
+        };
+      }
     }
   }
 
@@ -249,6 +308,12 @@ export async function getPublicRepository(
         kind: error.kind,
         resetAt: error.resetAt,
       });
+      if (auth === "anonymous") {
+        anonymousBlocked = {
+          until: error.resetAt.getTime(),
+          rateLimit: error.rateLimit ?? rateLimit,
+        };
+      }
       return {
         ok: false,
         auth,

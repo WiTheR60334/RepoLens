@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseRepositoryUrl, type ParsedRepository } from "@/lib/github-repository-url";
 import { createGitHubClient } from "@/server/github-api/client";
 import {
+  ANONYMOUS_LOOKUP_WINDOW_MS,
+  ANONYMOUS_LOOKUPS_PER_WINDOW,
   clearDemoCache,
   getPublicRepository,
 } from "@/server/public-demo/get-public-repository";
@@ -226,6 +228,59 @@ describe("getPublicRepository", () => {
     });
     // No waiting and no workaround: one request, then stop.
     expect(calls).toHaveLength(1);
+  });
+
+  it("answers later anonymous lookups locally until GitHub's reset", async () => {
+    const { fetch, calls } = fakeFetch({
+      "/repos/octo/demo": {
+        status: 403,
+        body: { message: "API rate limit exceeded for 203.0.113.1." },
+        headers: rateHeaders(0),
+      },
+    });
+    const options = { userToken: null, client: client(fetch), now: () => now };
+    await getPublicRepository(target(), options);
+    const again = await getPublicRepository(target("github.com/octo/other"), options);
+    expect(again).toMatchObject({
+      ok: false,
+      error: "rate_limited",
+      retryAt: new Date(reset * 1000).toISOString(),
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("limits how many anonymous lookups one visitor can make", async () => {
+    const { fetch, calls } = fakeFetch({
+      "/repos/octo/demo": { status: 404, body: { message: "Not Found" } },
+    });
+    const visitor = { userToken: null, client: client(fetch), now: () => now };
+    for (let i = 0; i < ANONYMOUS_LOOKUPS_PER_WINDOW; i++) {
+      await getPublicRepository(target(), { ...visitor, clientKey: "203.0.113.9" });
+    }
+    const limited = await getPublicRepository(target(), {
+      ...visitor,
+      clientKey: "203.0.113.9",
+    });
+    expect(limited).toMatchObject({
+      ok: false,
+      auth: "anonymous",
+      error: "too_many_requests",
+      retryAt: new Date(now.getTime() + ANONYMOUS_LOOKUP_WINDOW_MS).toISOString(),
+    });
+    expect(calls).toHaveLength(ANONYMOUS_LOOKUPS_PER_WINDOW);
+    // Other visitors and signed-in users are not affected.
+    const other = await getPublicRepository(target(), {
+      ...visitor,
+      clientKey: "198.51.100.1",
+    });
+    expect(other).toMatchObject({ error: "not_found" });
+    const signedIn = await getPublicRepository(target(), {
+      userToken: "gho_user",
+      client: client(fetch, "gho_user"),
+      now: () => now,
+      clientKey: "203.0.113.9",
+    });
+    expect(signedIn).toMatchObject({ auth: "user", error: "not_found" });
   });
 
   it("skips the issues request when issues are turned off", async () => {

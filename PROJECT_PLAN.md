@@ -25,7 +25,7 @@ On 19 Dec 2026 the AI investigation engine was requested as Stage 5. It pulls th
 | 5     | AI investigation engine                  | **Complete, merged 20 Dec 2026**     |
 | 6     | Engineering intelligence dashboard       | **Complete, merged 20 Dec 2026**     |
 | 7     | Human review and feedback                | **In review**                        |
-| 8     | Final testing, security and deployment   | Not started                          |
+| 8     | Final testing, security and deployment   | **In review**                        |
 | –     | History and correlation (beyond Stage 5) | **In review** (see below)            |
 | –     | Code search: semantic (embeddings)       | **In review** (see below)            |
 
@@ -624,6 +624,49 @@ What these mean for the build:
 - **Sign-in uses a separate GitHub OAuth App**, not the GitHub App. Signing in through the GitHub App would need the App's "Email addresses" account permission, and a GitHub App user token may not reach public repositories in accounts where the App is not installed, which D3's demo needs. The GitHub App is used for one user-authorization step during install, to verify ownership.
 - **Unauthenticated demo requests are allowed** alongside D3, because the Stage 2 request asked for unauthenticated limits to be handled honestly. Signed-in users always use their own token.
 
-## Next: Stage 8 (after Stage 7 is reviewed)
+## Stage 8: Final testing, security and deployment
 
-Final testing, security and deployment. Nothing starts until Stage 7 is reviewed and approved.
+Requested on 20 Dec 2026 as the final production-readiness review: no new product features; review twelve areas, run every check, fix critical issues, and prepare deployment documentation.
+
+### Checks (20 Dec 2026, Node 24.24, Postgres 16 with pgvector)
+
+| Check                            | Result                                                      |
+| -------------------------------- | ----------------------------------------------------------- |
+| `npm run lint`                   | Pass, zero warnings                                         |
+| `npm run format:check`           | Pass                                                        |
+| `npm run typecheck`              | Pass                                                        |
+| `npm test` (unit)                | Pass, 40 files, 533 tests (526 before this stage)           |
+| `npm run test:integration`       | Pass, 10 files, 161 tests                                   |
+| `npm run build`                  | Pass                                                        |
+| `npm run test:e2e` (new)         | Pass, 13 tests against `next start` with only a database    |
+| `drizzle-kit check` / `generate` | Journal consistent; no schema drift                         |
+| Migrations on an empty database  | All 9 apply cleanly                                         |
+| `npm audit --omit=dev`           | 0 high or critical (3 high before), 21 moderate (see below) |
+
+### Fixed
+
+- **Clickjacking.** No framing protection was sent, so pages with Approve and Investigate buttons could be embedded in another site. Every response now has `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, a referrer policy and a permissions policy; `X-Powered-By` is off.
+- **Abuse of the shared anonymous GitHub quota.** One visitor could spend the server's 60 anonymous requests an hour for everyone, and once it was spent every lookup still called GitHub. Anonymous lookups are now limited per visitor (8 per 10 minutes, cache hits free) and answered locally until GitHub's reset once the quota is used up. Signed-in users are not affected. A Vercel WAF rule is documented for a limit across instances.
+- **High-severity dependency advisories.** `npm audit fix` (lockfile only, no version range changes) moved the nested `zod` under `@vercel/queue` past GHSA-mrhx-c7xc-m3w5 and updated `@vercel/oidc` and `@vercel/cli-config`.
+- **Dates logged as `{}`.** The logger turned `Date` fields (rate-limit reset times and others) into empty objects; they are now ISO strings.
+
+### Added
+
+- End-to-end smoke tests (`tests/e2e/smoke.e2e.ts`, `npm run test:e2e`) and a CI step that runs them against the production build with only `DATABASE_URL`, proving the public demo needs no GitHub App.
+- [docs/deployment.md](docs/deployment.md) (Neon, Vercel, GitHub, Gemini, cron, firewall, updates and rollback), [docs/demo.md](docs/demo.md), [docs/known-limitations.md](docs/known-limitations.md); README rewritten; `.env.example` and ARCHITECTURE.md (security notes, testing, a production-readiness table) updated.
+
+### Reviewed, no change needed
+
+Authentication and authorization on every page and Server Action, GitHub App permissions and token narrowing, webhook signature verification and idempotent delivery handling, prompt fencing and citation validation, secrets handling, migrations and the append-only audit log, workflow leases and retries, the Gemini gateway's retries, waits and budget, Vercel configuration, and the Neon connection pool. Details in ARCHITECTURE.md, "Production readiness (Stage 8)".
+
+### Remaining moderate advisories
+
+`minimatch` inside `@vercel/queue` (Workflow SDK; patterns are not user input) and `esbuild` inside `drizzle-kit` (development only). `npm audit` offers only a downgrade of `workflow` to 2.x or `drizzle-kit` to 0.18, both breaking; not applied.
+
+### Not verified in this stage
+
+Real Gemini calls and real GitHub App round trips (no production credentials in this environment). They were verified on production in Stages 2 to 7. See [docs/known-limitations.md](docs/known-limitations.md).
+
+### Needs your approval
+
+- **Merge.** No migration and no new required environment variable. Optional: add the Vercel WAF rule from docs/deployment.md § 8.

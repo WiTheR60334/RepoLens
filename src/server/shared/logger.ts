@@ -26,6 +26,10 @@ const MAX_DEPTH = 6;
 
 function redact(value: unknown, depth = 0): unknown {
   if (depth > MAX_DEPTH) return "[Truncated]";
+  // Without this a Date is an object with no own keys and logs as {}.
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+  }
   if (value instanceof Error) {
     // Driver errors are often wrapped (e.g. Drizzle's "Failed query"); keep
     // the cause so the log says why, without stack traces or bound values.

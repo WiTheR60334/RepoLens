@@ -44,6 +44,17 @@ export default defineConfig({
       {
         ...shared,
         test: {
+          // Against a running server: E2E_BASE_URL=... npm run test:e2e.
+          name: "e2e",
+          environment: "node",
+          include: ["tests/e2e/**/*.e2e.ts"],
+          fileParallelism: false,
+          testTimeout: 30_000,
+        },
+      },
+      {
+        ...shared,
+        test: {
           // Evaluation runs (npm run eval:duplicates); not part of npm test.
           name: "eval",
           environment: "node",
