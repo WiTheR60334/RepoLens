@@ -18,6 +18,7 @@ import {
   type CommentKind,
   type CommentProposalRow,
 } from "@/server/db/schema";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 import type { Logger } from "@/server/shared/logger";
 
 import { actorOf, loadIssueForUser } from "./access";
@@ -470,7 +471,7 @@ async function claim(db: Database, input: ApproveInput, now: Date): Promise<Clai
       !target ||
       target.selectedAt === null ||
       target.removedAt !== null ||
-      target.visibility !== "public" ||
+      !isVisibilityAllowed(target.visibility) ||
       target.archived ||
       target.suspendedAt !== null ||
       target.deletedAt !== null

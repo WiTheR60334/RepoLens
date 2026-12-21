@@ -96,8 +96,8 @@ export async function cancelActiveIndexRuns(
 /**
  * Deletes everything indexed for these repositories (files and mirrored
  * issues with their triage results) and cancels their runs.
- * Used when RepoLens loses access to a repository or it stops being public
- * (decision D1: no content from private repositories is kept).
+ * Used when RepoLens loses access to a repository, or when the repository
+ * policy (decision D1) stops allowing its visibility.
  */
 export async function purgeRepositoryIndex(
   db: Executor,

@@ -12,6 +12,7 @@ import {
   PlugZapIcon,
   PlusIcon,
   RefreshCwIcon,
+  ShieldAlertIcon,
 } from "lucide-react";
 
 import { SignInPrompt } from "@/components/auth/user-menu";
@@ -47,7 +48,10 @@ import {
   listRepositoriesForUser,
   type UserRepository,
 } from "@/server/github-app/installations";
-import { checkRepositoryEligibility } from "@/server/github-app/repository-policy";
+import {
+  checkRepositoryEligibility,
+  getRepositoryPolicy,
+} from "@/server/github-app/repository-policy";
 import { getIndexStatuses, type RepositoryIndexStatus } from "@/server/indexing/status";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -74,6 +78,32 @@ type RepoFilter = "all" | "tracked" | "untracked";
 
 function parseFilter(value: string | string[] | undefined): RepoFilter {
   return value === "tracked" || value === "untracked" ? value : "all";
+}
+
+/**
+ * Shown whenever private repositories can be tracked and the person can see
+ * at least one: what tracking one does with its content.
+ */
+function PrivateRepositoryNotice() {
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning/5 px-3.5 py-2.5 text-sm"
+    >
+      <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">Before you track a private repository</p>
+        <p className="text-muted-foreground">
+          RepoLens copies its code and issues into its database and sends issue text and
+          code excerpts to Google Gemini for triage and investigations. On Gemini&apos;s
+          free tier, Google may use that content to improve its products and people at
+          Google may read it; a paid Gemini key avoids that. RepoLens shows a private
+          repository only to people GitHub confirms can read it, and asks GitHub again
+          every 15 minutes while they use RepoLens.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function RepositoryStatus({ repo }: { repo: UserRepository }) {
@@ -197,6 +227,9 @@ export async function RepositoriesPanel({
     listRepositoriesForUser(db, user.id),
   ]);
   const tracked = repos.filter((repo) => repo.selectedAt !== null);
+  const privateAllowed = !getRepositoryPolicy().publicRepositoriesOnly;
+  const showPrivateNotice =
+    privateAllowed && repos.some((repo) => repo.visibility !== "public");
   const filter = parseFilter(params.show);
   const shown =
     filter === "tracked"
@@ -224,7 +257,10 @@ export async function RepositoriesPanel({
           <CardDescription>
             Install the RepoLens App on the accounts and repositories you choose. It reads
             metadata, code and issues; it can comment on issues only after you approve a
-            comment in RepoLens. Only public repositories can be tracked in this version.
+            comment in RepoLens.{" "}
+            {privateAllowed
+              ? "Public and private repositories can be tracked."
+              : "Only public repositories can be tracked on this deployment."}
           </CardDescription>
           {appConfigured ? (
             <CardAction>
@@ -297,6 +333,7 @@ export async function RepositoriesPanel({
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {showPrivateNotice ? <PrivateRepositoryNotice /> : null}
           {repos.length === 0 ? (
             <EmptyState
               icon={FolderGit2Icon}

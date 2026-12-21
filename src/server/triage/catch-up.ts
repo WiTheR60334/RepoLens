@@ -9,6 +9,7 @@ import {
   issueTriageRuns,
   repositories,
 } from "@/server/db/schema";
+import { allowedVisibilityCondition } from "@/server/github-app/repository-policy";
 import { triageStaleCondition } from "@/server/triage/runs";
 
 export type TriageCatchUpResult = { resumed: number; syncs: number };
@@ -55,7 +56,7 @@ export async function runTriageCatchUp(
       and(
         isNotNull(repositories.selectedAt),
         isNull(repositories.removedAt),
-        eq(repositories.visibility, "public"),
+        allowedVisibilityCondition(),
         isNull(githubInstallations.deletedAt),
         isNull(githubInstallations.suspendedAt),
       ),

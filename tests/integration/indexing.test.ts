@@ -2,7 +2,16 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import * as schema from "@/server/db/schema";
 import {
@@ -615,7 +624,23 @@ describe("GitHub limits and failures", () => {
 });
 
 describe("decision D1 and access changes", () => {
-  it("refuses a repository that turned private, deselects it and deletes its index", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps indexing a repository that turned private when private repositories are allowed", async () => {
+    const { deps } = makeDeps();
+    await runToEnd(deps, await queueRun());
+    fake.metadata.visibility = "private";
+    const runId = await queueRun("manual");
+    expect((await runToEnd(deps, runId)).result).toBe("completed");
+    expect((await storedFiles()).length).toBe(10);
+    expect(await getRepo()).toMatchObject({ visibility: "private" });
+    expect((await getRepo()).selectedAt).toBeInstanceOf(Date);
+  });
+
+  it("with PUBLIC_REPOSITORIES_ONLY, refuses a repository that turned private, deselects it and deletes its index", async () => {
+    vi.stubEnv("PUBLIC_REPOSITORIES_ONLY", "true");
     const { deps } = makeDeps();
     await runToEnd(deps, await queueRun());
     expect((await storedFiles()).length).toBe(10);

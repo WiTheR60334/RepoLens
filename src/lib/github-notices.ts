@@ -10,8 +10,7 @@ export type Notice = { tone: NoticeTone; message: string };
 const INSTALL_NOTICES: Record<string, Notice> = {
   connected: {
     tone: "positive",
-    message:
-      "GitHub App connected. Choose which public repositories RepoLens should track.",
+    message: "GitHub App connected. Choose which repositories RepoLens should track.",
   },
   requested: {
     tone: "neutral",
@@ -83,7 +82,7 @@ const SELECTION_NOTICES: Record<string, Notice> = {
   not_public: {
     tone: "negative",
     message:
-      "GitHub reports this repository is not public. Only public repositories can be tracked.",
+      "GitHub reports this repository is not public, and this deployment only tracks public repositories.",
   },
   archived: { tone: "negative", message: "Archived repositories cannot be tracked." },
   removed: {

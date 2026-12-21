@@ -5,6 +5,7 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "@/server/db/client";
 import { repositories, type RepositoryRow } from "@/server/db/schema";
 import { GitHubRateLimitError, toGitHubError } from "@/server/github-api/errors";
+import { allowedVisibilityCondition } from "@/server/github-app/repository-policy";
 import type { Logger } from "@/server/shared/logger";
 import {
   githubIssueSchema,
@@ -79,7 +80,7 @@ export async function startIssueSync(
         eq(repositories.id, repositoryId),
         isNotNull(repositories.selectedAt),
         isNull(repositories.removedAt),
-        eq(repositories.visibility, "public"),
+        allowedVisibilityCondition(),
         or(leaseIsFree, eq(repositories.issuesSyncWorkflowRunId, owner)),
       ),
     )

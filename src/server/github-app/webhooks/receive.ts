@@ -90,8 +90,10 @@ export async function receiveWebhook(
     return reply(400, "invalid_payload");
   }
 
-  // Decision D1: content from private repositories is not kept. The
-  // delivery is still recorded (IDs only) so duplicates are recognised.
+  // Raw payloads from private repositories are not kept in the delivery
+  // inbox: what RepoLens needs from them is stored in its own tables, where
+  // per-person access checks apply. The delivery is still recorded (IDs
+  // only) so duplicates are recognised.
   const fromPrivateRepository = envelope.data.repository?.private === true;
   const payloadSha256 = createHash("sha256").update(rawBody).digest("hex");
 

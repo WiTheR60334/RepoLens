@@ -15,6 +15,7 @@ import {
   type IssueRow,
   type IssueTriageRunRow,
 } from "@/server/db/schema";
+import { isVisibilityAllowed } from "@/server/github-app/repository-policy";
 import type { Logger } from "@/server/shared/logger";
 import { classifyIssue } from "@/server/triage/classify";
 import {
@@ -233,7 +234,7 @@ export async function startTriageRun(
     !repo ||
     repo.selectedAt === null ||
     repo.removedAt !== null ||
-    repo.visibility !== "public"
+    !isVisibilityAllowed(repo.visibility)
   ) {
     await deps.db
       .update(issueTriageRuns)

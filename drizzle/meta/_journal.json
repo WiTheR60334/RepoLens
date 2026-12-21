@@ -64,6 +64,13 @@
       "when": 1797757638940,
       "tag": "0008_semantic_code_search_and_history",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797776669616,
+      "tag": "0009_private_repositories",
+      "breakpoints": true
     }
   ]
 }

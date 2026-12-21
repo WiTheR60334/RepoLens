@@ -11,6 +11,12 @@ const httpUrl = z
 
 const nonEmpty = z.string().trim().min(1);
 
+/** "true" limits RepoLens to public repositories; unset or "false" allows private ones. */
+export const publicRepositoriesOnlySchema = z
+  .enum(["true", "false"], { error: 'must be "true" or "false"' })
+  .default("false")
+  .transform((value) => value === "true");
+
 /**
  * Variables that only make sense together. A group may be entirely unset
  * (the feature is then reported as "not configured" instead of crashing the
@@ -219,16 +225,11 @@ export const serverEnvSchema = z
     INVESTIGATION_MAX_CODE_EXCERPTS: positiveInt(1, 30).optional(),
 
     /**
-     * Decision D1: only public repositories in v1. Kept as a setting so private
-     * App-mode repositories can be enabled later as a policy change; v1 refuses
-     * any value but true.
+     * Decision D1 (revised Dec 2026): private and internal repositories can be
+     * tracked. Set to "true" to go back to public repositories only; the
+     * setting is read by src/server/github-app/repository-policy.ts.
      */
-    PUBLIC_REPOSITORIES_ONLY: z
-      .enum(["true"], {
-        error: "must be true; private repositories are not supported in v1",
-      })
-      .default("true")
-      .transform(() => true as const),
+    PUBLIC_REPOSITORIES_ONLY: publicRepositoriesOnlySchema,
   })
   .superRefine((env, ctx) => {
     for (const [group, names] of Object.entries(ENV_GROUPS)) {
